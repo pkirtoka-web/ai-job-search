@@ -57,3 +57,14 @@ function, in any industry. An IT employer, software tool usage or an
 ambiguous CTO or director title alone is insufficient. Keep uncertain
 roles out of the list until their IT remit is confirmed. Use `records`
 when the user explicitly requests the full discovery audit.
+
+## Report every IT vacancy in chat
+
+On completion of an interactive scrape, read the finalized run JSON, then
+send every `dailyChatPages` block, in order, in the user-visible chat
+(or read and paste every section of the matching `<runId>-it.md`).
+Do not stop after the scored items or send a link instead of the list.
+Preserve continuous numbering, vacancy URLs, discovery and application
+status, and unscored/pending items. The total number of visible vacancy
+rows must equal `dailyList.length`; check that before finishing.
+The full HTML/JSON report and any highlights are supplementary.

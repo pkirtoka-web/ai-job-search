@@ -19,8 +19,10 @@ unavailable, return `MCP_UNAVAILABLE`; if a source cannot be opened, return
 into the existing local TypeScript pipeline. The standalone browser CLI remains
 separate and must never be described as Chrome MCP integration.
 
-Keep interactive browser runs sequential and bounded to two result pages, five
-cards, and five detail pages.
+Keep interactive browser runs sequential and bounded to two result pages and
+five detail pages per source. Persist every observed card. Follow the full
+chat report contract in AGENTS.md: send all dailyChatPages in order; a ranked
+top five or an artifact link alone does not satisfy the command.
 
 The browser component runs through Node.js 24 using `node --experimental-strip-types`;
 the existing portal CLIs and offline unit tests continue to use Bun. Run
