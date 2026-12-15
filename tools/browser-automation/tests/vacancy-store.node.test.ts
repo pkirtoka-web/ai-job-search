@@ -10,7 +10,7 @@ import { matchSkills } from '../src/daily-executive-report.ts'
 import { PersistentSearch } from '../src/persistent-search.ts'
 import { runMcpScrape, CARD_SCRIPT } from '../src/mcp-scrape.ts'
 
-const artifact = resolve(import.meta.dirname, '../../../job_scraper/mcp-2026-12-14-results.json')
+const artifact = process.env.SCRAPE_REGRESSION_CAPTURE ?? resolve(import.meta.dirname, '../../../job_scraper/mcp-2026-12-14-results.json')
 const hasCapture = existsSync(artifact)
 const cards = hasCapture ? acceptanceCards(JSON.parse(readFileSync(artifact, 'utf8'))) : []
 const localCapture = { skip: hasCapture ? false : 'Requires the local December 14 search capture' }

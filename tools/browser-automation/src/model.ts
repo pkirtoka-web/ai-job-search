@@ -63,7 +63,7 @@ export type UnifiedVacancy = {
 }
 
 export type VacancyAvailabilityStatus = "ACTIVE" | "ARCHIVED" | "CLOSED" | "REMOVED" | "UNKNOWN" | "BLOCKED"
-export type ApplicationStatus = "NOT_APPLIED" | "APPLIED" | "REJECTED" | "IN_PROCESS" | "UNKNOWN" | "APPLICATION_HISTORY_UNAVAILABLE"
+export type ApplicationStatus = "SAVED" | "NOT_APPLIED" | "APPLIED" | "REJECTED" | "IN_PROCESS" | "UNKNOWN" | "APPLICATION_HISTORY_UNAVAILABLE"
 
 export type SearchRequest = {
   onDiscovered?: (record: UnifiedVacancy) => void | Promise<void>

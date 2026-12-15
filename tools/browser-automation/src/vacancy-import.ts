@@ -11,13 +11,14 @@ export function acceptanceCards(data:any):any[]{
  for(const [index,m] of labels.entries()){
   const title=m[2];let at=blocks.findIndex((b:string,i:number)=>i>=cursor&&(normalize(b)===normalize(title)||b.split('\n').some(l=>normalize(l)===normalize(title))));cursor=at>=0?at+3:cursor
   const company=at>=0?blocks[at+1]:null, location=at>=0?blocks[at+2]:null
-  const publicationDateRaw=m[1].match(/Posted ([^?]+? ago)/i)?.[1]??null
+  const publicationDateRaw=m[1].match(/Posted (\d+\s+(?:hour|day|week)s? ago)/i)?.[1]??null
+  const saved=/\bjob Saved(?:\s|$)/i.test(m[1])
   const identified=cards.find((c:any)=>c.text?.includes(title)&&company&&c.text.includes(company))
-  output.push({source:'linkedin',externalVacancyId:identified?.id??null,title,company,location,publicationDateRaw,evidenceKey:`acceptance-linkedin-card-${index}`,sourceEvidence:{snapshotLabel:m[1],cardIndex:index,searchUrl:jobs?.url},enrichmentStatus:'PENDING',relevanceStatus:'POSSIBLE_MATCH'})
+  output.push({source:'linkedin',externalVacancyId:identified?.id??null,title,company,location,publicationDateRaw,...(saved?{applicationStatus:'SAVED',applicationStatusEvidence:m[1]}:{}),evidenceKey:`acceptance-linkedin-card-${index}`,sourceEvidence:{snapshotLabel:m[1],cardIndex:index,searchUrl:jobs?.url},enrichmentStatus:'PENDING',relevanceStatus:'POSSIBLE_MATCH'})
  }
  const hh=decodeEvidence(evidence.hhCards)?.cards??[]
  for(const card of hh){const text=card.ancestors?.[0]??card.text??'';const lines=text.split('\n');const company=lines.find((l:string)=>/^ООО|CLICKLEAD/.test(l))??null;output.push({source:'hh',title:card.title,url:card.url,company,sourceEvidence:card,rawCardText:text,enrichmentStatus:'PENDING',relevanceStatus:'UNKNOWN'})}
- for(const r of data.results??[]){const id=identity(r);const target=output.find(o=>{const oi=identity(o);return id.externalVacancyId&&oi.externalVacancyId===id.externalVacancyId&&oi.source===id.source});if(target)Object.assign(target,r,{enrichmentStatus:'COMPLETE',relevanceStatus:r.fit==='low'?'LOW_FIT':r.relevance??'POSSIBLE_MATCH'});else output.push(r)}
+ for(const r of data.results??[]){const id=identity(r);const target=output.find(o=>{const oi=identity(o);return id.externalVacancyId&&oi.externalVacancyId===id.externalVacancyId&&oi.source===id.source});if(target)Object.assign(target,r,target.applicationStatus==='SAVED'&&(!r.applicationStatus||r.applicationStatus==='UNKNOWN')?{applicationStatus:'SAVED',applicationStatusEvidence:target.applicationStatusEvidence}:{},{enrichmentStatus:'COMPLETE',relevanceStatus:r.fit==='low'?'LOW_FIT':r.relevance??'POSSIBLE_MATCH'});else output.push(r)}
  for(const r of data.excludedCards??[]){const id=identity(r);const target=output.find(o=>identity(o).canonicalUrl===id.canonicalUrl);if(target)Object.assign(target,{exclusionReason:r.reason,relevanceStatus:"REJECTED"});else output.push({...r,enrichmentStatus:'PENDING',relevanceStatus:'REJECTED'})}
  return output
 }
@@ -57,4 +58,16 @@ export function migrateHistory(root:string,dbPath=resolve(root,'job_scraper/vaca
  for(const f of candidates){try{const data=JSON.parse(readFileSync(f,'utf8'));const {records,leads}=historicalRows(data);if(data.metrics&&Array.isArray(data.records))continue;if(!records.length&&!leads.length)continue;const file=relative(root,f).replaceAll('\\','/');const runId=data.runId?'historical-'+data.runId:'import-'+hash(file).slice(0,20);store.begin(runId,{file},data.discoveredAt??data.startedAt??data.runDate??null,data.runId?'HISTORICAL':'IMPORT');let excludedCurrent=0;for(const r of records){if(file==='job_scraper/seen_jobs.json'&&r.first_seen==='2026-12-14'&&currentIds.has(identity(r).canonicalUrl)){excludedCurrent++;continue}store.save(runId,{...r,evidenceKey:file+':'+r.evidenceKey,historicalUncertain:true},r.observedAt??null)}for(const r of leads)store.lead(runId,r);store.finish(runId);imports.push({file,records:records.length-excludedCurrent,excludedCurrent,leads:leads.length})}catch(e){imports.push({file:relative(root,f),error:String(e)})}}
  const summary={backup,imports,statistics:Object.fromEntries(['vacancies','vacancy_observations','vacancy_versions','opportunity_leads','search_runs','identity_reviews'].map(t=>[t,(store.db.prepare(`SELECT count(*) AS n FROM ${t}`).get() as any).n]))}
  writeFileSync(resolve(root,'job_scraper/phase-3.4-migration.json'),JSON.stringify(summary,null,2));store.close();return summary
+}
+
+// Recovered Feed cards are observations, never verified vacancies.
+export function snapshotFeedLeads(evidence:any):any[]{
+ const feed=decodeEvidence(evidence), posts=String(feed?.text??'').split('Feed post').slice(1)
+ return posts.flatMap(post=>{
+  const lines=post.split(/\n/).map(s=>s.trim()).filter(Boolean)
+  if(!lines.length||lines[0]==='Recommended for you')return []
+  const badge=lines.findIndex(s=>/^•\s*(?:1st|2nd|3rd)/i.test(s))
+  const author=badge>0?lines[badge-1]:null
+  return [{text:post.trim(),source:'linkedin',channel:'LINKEDIN_FEED',sourceUrl:feed?.url,authorFullName:author,sourceIdentificationStatus:author?'IDENTIFIED_AUTHOR_ONLY':'UNVERIFIED',verificationStatus:'UNVERIFIED'}]
+ })
 }
