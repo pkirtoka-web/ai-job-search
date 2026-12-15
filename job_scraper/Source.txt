@@ -1,0 +1,81 @@
+задача: Поиск описание вакансии CTO,CIO,CDTO,Head of Engineering, Head of Technology так в русской версии с расшифровкой аббревиатуры. Для каждой вакансии необходимо указать источник, ссылку на источник. Список источников для поиска:
+Источники для поиска:
+Яндекс — https://yandex.ru/jobs
+VK — https://team.vk.company
+Сбер — https://career.sber.ru
+Т-Банк / Тинькофф — https://www.tbank.ru/career/
+Ozon — https://jobs.ozon.ru
+Wildberries — https://www.wildberries.ru/services/trudoustroystvo
+X5 Group — https://jobs.x5.ru
+Магнит — https://rabota.magnit.ru
+ВТБ — https://vtbcareer.com
+Альфа-Банк — https://alfabank.ru/career/
+МТС — https://job.mts.ru
+Ростелеком — https://career.rt.ru
+Авито — https://career.avito.com
+2ГИС — https://career.2gis.com
+IBS — https://career.ibs.ru
+ЛАНИТ — https://career.lanit.ru
+Яндекс Маркет — https://yandex.ru/jobs
+Яндекс Еда — https://yandex.ru/jobs
+Lamoda — https://career.lamoda.ru
+Мегамаркет — https://career.sber.ru
+KazanExpress / Магнит Маркет — https://kazanexpress.ru/jobs
+Лента — https://lenta.com/career/
+Ашан Россия — https://auchan.ru/career/
+DNS — https://www.dns-shop.ru/career/
+М.Видео-Эльдорадо — https://career.mvideoeldorado.ru
+OBI Россия — https://obi.ru/career/
+Лемана Про — https://lemanapro.ru/career/
+ВсеИнструменты — https://vseinstrumenti.ru/career/
+Газпромбанк — https://career.gazprombank.ru
+Россельхозбанк — https://rshb.ru/career/
+Райффайзен Банк — https://careers.raiffeisen.ru
+Совкомбанк — https://sovcombank.ru/career
+Открытие — https://open.ru/career
+ЮMoney — https://yoomoney.ru/page?id=527623
+Qiwi — https://qiwi.com/career
+HeadHunter — https://hh.ru/article/work_in_hh
+Контур — https://kontur.ru/career
+Skyeng — https://skyeng.ru/career/
+Selectel — https://selectel.ru/career/
+Kaspersky — https://careers.kaspersky.com
+Positive Technologies — https://www.ptsecurity.com/ru-ru/career/
+Циан — https://career.cian.ru
+Сравни — https://www.sravni.ru/career/
+Банки.ру — https://www.banki.ru/career/
+Финам — https://www.finam.ru/career/ 
+HH - hh.ru (в текущем браузере на странице HH, включая отклики)
+LinkedIn -LinkedIn.com (раздел jobs, feed не менее 50 экранов -в текущем браузере на странице LinkedIn)
+
+WeBank — Карьерный сайт: campus.webank.com 
+
+Nubank — Карьерный сайт: international.nubank.com.br/careers 
+
+Klarna — Карьерный сайт: klarna.com/careers 
+
+Revolut — Карьерный сайт: revolut.com/careers 
+
+T-Bank — Карьерный сайт: tbank.ru/career
+
+OPay — Отдельного глобального портала в результатах не нашлось, но вакансии публикуются через LinkedIn 
+
+Banco Inter — Карьерный сайт: carreiras.inter.co 
+
+Toss — Карьерный сайт: toss.im/career
+
+Neon — Точной ссылки в результатах нет, но вакансии можно найти через профильные платформы (например, a16z speedrun)
+
+KakaoBank — Карьерный сайт: recruit.kakaobank.com 
+
+Rakuten Bank — Вакансии банка публикуются на общем портале Rakuten: japan-job-en.rakuten.careers 
+
+bunq — Карьерный сайт: careers.bunq.com 
+
+Wise — Карьерный сайт: wise.com/careers (на основе официального сайта компании) 
+
+Monzo — Точной ссылки в результатах нет, но стандартный адрес: monzo.com/careers
+
+Bank Jago — Точной ссылки в результатах нет, вакансии обычно на jago.com/careers
+
+Tyme Group — Точной ссылки в результатах нет, вакансии доступны на tyme.com/careers

@@ -258,6 +258,22 @@ Failures here are template-level problems: fix them in the `.tex` (e.g. print th
 
 After the final clean compile, delete the `.aux`, `.log`, `.out` files (keep the `.tex` and `.pdf`).
 
+### 5f. Quality Gate (mandatory before READY)
+
+Run the reusable isolated quality gate:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\run_pdf_regression.ps1 `
+  -CvSource .\cv\main_<company>.tex `
+  -CoverSource .\cover_letters\cover_<company>_<role>.tex `
+  -OutputDirectory .\tests\e2e\artifacts-current
+```
+
+The workflow may report status `READY` only when the command exits with code 0
+and `QUALITY_GATE_READY.txt` contains `READY`. Any failed compile, extraction,
+sequence, em-dash, layout, or visual-render check blocks READY. Fix the source
+and rerun the gate, up to three iterations, then report the remaining blocker.
+
 ---
 
 ## Step 6: Present Final Output

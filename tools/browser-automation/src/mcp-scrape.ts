@@ -1,0 +1,56 @@
+import { ChromeDevToolsMcpClient } from './mcp-client.ts'
+import { decodeEvidence } from './vacancy-import.ts'
+import type { PersistentSearch } from './persistent-search.ts'
+import { CareerPortalExecutor } from './career-portal-executor.ts'
+import { normalize } from './vacancy-store.ts'
+
+export function pageIdFromResult(r:any):number {const direct=r.pageId??r.id;if(Number.isFinite(Number(direct)))return Number(direct);const text=r.content?.map((c:any)=>c.text??'').join('\n')??'';const matches=[...text.matchAll(/(?:^|\n)(\d+):[^\n]*\[selected\]/g)];if(matches.length)return Number(matches.at(-1)![1]);throw new Error('MCP new_page returned no page ID')}
+export const CARD_SCRIPT=`() => {
+ const source=location.hostname.includes('hh.ru')?'hh':'linkedin';
+ const nodes=source==='hh'?[...document.querySelectorAll('a[href*="/vacancy/"]')].filter(a=>/\\/vacancy\\/\\d/.test(a.href)):[...document.querySelectorAll('[componentkey^="job-card-component-ref-"]')];
+ if(!nodes.length&&source==='linkedin')nodes.push(...document.querySelectorAll('a[href*="/jobs/view/"]'));
+ return {url:location.href,cards:[...new Map(nodes.map((e,i)=>{const key=e.getAttribute('componentkey');const a=e.matches('a')?e:e.querySelector('a[href]');const id=key?.split('-').pop()??a?.href.match(/(?:vacancy|jobs\\/view)\\/(\\d+)/)?.[1];const text=e.innerText;const lines=text.split(/\\n+/).filter(Boolean);return [id??a?.href??i,{source,externalVacancyId:id??null,url:a?.href??null,title:lines[0]?.replace(/^Selected, /,'').replace(/ \\(Verified job\\)/,''),rawCardText:text,sourceEvidence:{searchUrl:location.href,cardIndex:i,text},company:source==='linkedin'?lines[(lines[1]?.trim()===lines[0]?.replace(/^Selected, /,'').replace(/ \\(Verified job\\)/,'').trim())?2:1]??null:e.closest('[data-qa="vacancy-serp__vacancy"],.vacancy-serp-item')?.querySelector('a[href*="/employer/"]')?.innerText??null,location:source==='linkedin'?lines[(lines[1]?.trim()===lines[0]?.replace(/^Selected, /,'').replace(/ \\(Verified job\\)/,'').trim())?3:2]??null:null}]})).values()]}
+}`
+export async function runMcpScrape(session:PersistentSearch,config:any,client=new ChromeDevToolsMcpClient()){
+ const errors:any[]=[];const owned:number[]=[]
+ const detail=async(r:any)=>{if(!r.canonicalUrl&&!r.url)return;const page=pageIdFromResult(await client.newPage(r.canonicalUrl??r.url,false));owned.push(page);const result=decodeEvidence(await client.evaluateScript(page,`() => ({url:location.href,title:document.querySelector('h1')?.innerText,descriptionText:(document.querySelector('[data-qa="vacancy-description"],.jobs-description,.description')??document.querySelector('main')??document.body).innerText})`));if(!result?.descriptionText)throw new Error('Detail unavailable');if(/captcha|access denied|sign in to linkedin|unusual activity/i.test(result.descriptionText))throw new Error('SOURCE_UNAVAILABLE');session.save({...r,...result,descriptionRaw:result.descriptionText,canonicalUrl:r.canonicalUrl??r.url,enrichmentStatus:'COMPLETE'},config.query)}
+ try{
+  try{await client.connect();await client.listPages()}catch(e){errors.push({status:'MCP_UNAVAILABLE',error:String(e)});return errors}
+  if(config.continue){for(const r of session.store.pending(config.maxDetails??5)){try{
+   session.store.db.prepare('UPDATE enrichment_queue SET attempts=attempts+1 WHERE internalVacancyId=?').run(r.internalVacancyId)
+   if(!r.canonicalUrl){const searchUrl=r.sourceEvidence?.searchUrl;if(!searchUrl)throw new Error('IDENTITY_UNRESOLVED: no observed search URL')
+    const page=pageIdFromResult(await client.newPage(searchUrl,false));owned.push(page);const ev=decodeEvidence(await client.evaluateScript(page,CARD_SCRIPT))
+    const matches=(ev.cards??[]).filter((c:any)=>c.externalVacancyId&&normalize(c.title)===normalize(r.originalTitle)&&normalize(c.company)===normalize(r.company)&&normalize(c.location)===normalize(r.location))
+    if(matches.length!==1||!session.store.resolveIdentity(r.internalVacancyId,matches[0]))throw new Error('NEEDS_REVIEW: identity not uniquely resolved')
+    Object.assign(r,JSON.parse((session.store.db.prepare('SELECT payload FROM vacancies WHERE internalVacancyId=?').get(r.internalVacancyId) as any).payload))
+   }
+   session.save(r,'continue');await detail(r)
+  }catch(e){session.store.db.prepare('UPDATE enrichment_queue SET error=? WHERE internalVacancyId=?').run(String(e),r.internalVacancyId);errors.push({source:r.source,error:String(e)})}}return errors}
+  if(config.sourceRegistry?.length){
+   const executor=new CareerPortalExecutor(client,async cards=>{for(const r of cards)session.save({...r,source:'career',company:(config.sourceRegistry as any[]).find(s=>s.sourceId===r.sourceId)?.companyName},r.queryId)})
+   for(const source of config.sourceRegistry){
+    if(source.executionStatus==='ALIAS'||source.executionStatus==='REFERENCE_ONLY')continue
+    if(!source.suppliedUrl){errors.push({source:source.companyName,status:'URL_UNVERIFIED'});continue}
+    try{const execution=await executor.execute({sourceId:source.sourceId,portalId:source.portalId,companyName:source.companyName,url:source.suppliedUrl,cardSelector:'a[href*="/vacancy/"],a[href*="/vacancies/"],a[href*="/jobs/view/"],a[href*="/job/"]'},session.runId,config.queries??[config.query],config.maxDetails??5)
+     for(const d of execution.detailPages){const card=execution.rawCards.find(r=>r.vacancyUrl===d.url);session.save({...card,source:'career',company:source.companyName,url:d.url,descriptionText:d.originalDescription},config.query)}
+     if(execution.errors.length||!execution.rawCards.length)errors.push({source:source.companyName,status:execution.status,errors:execution.errors,limitation:!execution.rawCards.length?'No vacancy cards on inspected page; deeper portal navigation not inferred':undefined})
+    }catch(e){errors.push({source:source.companyName,status:'SOURCE_UNAVAILABLE',error:String(e)})}
+   }
+   return errors
+  }
+  for(const channel of config.channels){try{
+   const url=channel==='HH'?`https://hh.ru/search/vacancy?text=${encodeURIComponent(config.query)}&order_by=publication_time&search_period=14`:channel==='LINKEDIN_JOBS'?`https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(config.query)}&f_TPR=r1209600`:channel==='LINKEDIN_FEED'?'https://www.linkedin.com/feed/':`https://www.linkedin.com/search/results/content/?keywords=${encodeURIComponent(config.query)}`
+   const page=pageIdFromResult(await client.newPage(url,false));owned.push(page)
+   if(channel==='LINKEDIN_FEED'||channel==='LINKEDIN_POSTS'){const ev=decodeEvidence(await client.evaluateScript(page,`() => ({url:location.href,posts:[...document.querySelectorAll('article,[data-urn*="activity"]')].map(e=>({text:e.innerText,originalPostUrl:e.querySelector('a[href*="/feed/update/"]')?.href??null}))})`));for(const p of ev.posts??[])session.store.lead(session.runId,{...p,channel,sourceEvidence:ev.url});if(!ev.posts?.length)errors.push({channel,status:'SOURCE_UNAVAILABLE',error:'No identifiable post containers; no vacancy claim made'});continue}
+   let details=0
+   for(let p=0;p<(config.maxSearchPages??config.maxPages??2);p++){
+    if(p)await client.navigatePage(page,url+(channel==='HH'?`&page=${p}`:`&start=${p*25}`))
+    const ev=decodeEvidence(await client.evaluateScript(page,CARD_SCRIPT));if(!Array.isArray(ev?.cards))throw new Error('SOURCE_UNAVAILABLE: malformed card extraction')
+    const ids=ev.cards.map((r:any)=>session.save({...r,enrichmentStatus:'PENDING'},config.query))
+    // Persist the entire observed page before any detail navigation.
+    for(const id of [...new Set(ids)] as string[]){if(details>=(config.maxDetails??5))break;const row:any=session.store.db.prepare('SELECT payload FROM vacancies WHERE internalVacancyId=?').get(id);const r=JSON.parse(row.payload);if(r.relevanceStatus==='REJECTED')continue;details++;try{await detail(r)}catch(e){errors.push({channel,internalVacancyId:id,error:String(e)})}}
+   }
+  }catch(e){errors.push({channel,status:'SOURCE_UNAVAILABLE',error:String(e)})}}
+ }finally{for(const page of owned){try{await client.closeOwnedPage(page)}catch{}}await client.disconnect()}
+ return errors
+}

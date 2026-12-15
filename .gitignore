@@ -71,3 +71,38 @@ upskill/*.md
 .agents/**/node_modules/
 .agents/**/*.log
 .agents/usage/
+
+# Browser automation sessions and diagnostics (local-only)
+.browser-data/
+tools/browser-automation/.browser-data/
+tools/browser-automation/test-artifacts/
+
+# Local search database, history backups and reports
+job_scraper/vacancies.sqlite*
+job_scraper/backups/
+job_scraper/runs/
+job_scraper/phase-3.4-*
+unified-search-results.json
+unified-search-results.md
+
+# Local configuration, candidate evidence, and captured search results
+.claude/settings.local.json
+.codex/config.toml
+.phase-*-backup/
+cv/ats-contact.tex
+job_scraper/*.local.json
+job_scraper/mcp-*.json
+/application-history-reconciliation.json
+/current-live-enrichment.json
+/daily-executive-report.*
+/evidence-quality-gate-results.json
+/linkedin-*.json
+/professional-sources.json
+/raw-vacancy-cards.json
+/scrape-*.json
+/source-execution-results.json
+/source-registry.json
+/vacancy-skill-matching.json
+tests/e2e/*.local.json
+tests/e2e/artifacts*/
+tests/e2e/texmf-var/

@@ -1,0 +1,30 @@
+{
+  "name": "ai-job-search-browser-automation",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test tests/extraction.test.ts tests/replay.test.ts tests/search-quality.test.ts",
+    "typecheck": "tsc --noEmit",
+    "browser:check": "node --experimental-strip-types src/browser-check.ts",
+    "browser:fixture-test": "node --experimental-strip-types src/fixture-test.ts",
+    "browser:timeout-test": "node --experimental-strip-types src/timeout-test.ts",
+    "browser:runtime-import-test": "node --experimental-strip-types src/runtime-import-test.ts",
+    "browser:cli-init-test": "node --experimental-strip-types src/cli-init-test.ts",
+    "browser:replay": "node --experimental-strip-types src/replay-cli.ts",
+    "browser:hh": "node --experimental-strip-types src/run-adapter.ts hh",
+    "browser:linkedin": "node --experimental-strip-types src/run-adapter.ts linkedin",
+    "test:persistence": "node --experimental-strip-types --test tests/vacancy-store.node.test.ts",
+    "scrape": "node --experimental-strip-types src/command-router.ts scrape",
+    "vacancies:migrate": "node --experimental-strip-types src/vacancy-cli.ts migrate --root ../.."
+  },
+  "dependencies": {
+    "@cfworker/json-schema": "^4.1.1",
+    "@modelcontextprotocol/sdk": "^1.24.0",
+    "playwright": "^1.65.2"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/node": "latest",
+    "typescript": "latest"
+  }
+}

@@ -1,0 +1,59 @@
+# Codex operating instructions
+
+This repository is an AI Job Search workspace. `CLAUDE.md` and the files under
+`.claude/skills/job-application-assistant/` remain the single source of truth
+for candidate data, evaluation criteria, document formats, and quality checks.
+Do not duplicate or rewrite that business logic here.
+
+## Runtime mapping
+
+- Claude commands in `.claude/commands/` are the canonical workflow definitions.
+- Codex skills in `.agents/skills/*-codex/` are thin orchestration adapters.
+- Portal CLIs under `.agents/skills/*/cli/` are reused unchanged through Bun.
+- `.claude/`, its settings, commands, and original skills must remain intact.
+- Personal data is local-only. Never transmit it or submit applications without
+  explicit user confirmation.
+
+## Workflow contract
+
+Preserve the existing order: evaluate fit first, then draft documents, then
+run independent review and the complete verification checklist. Keep existing
+paths, filenames, CSV/JSON schemas, LaTeX templates, and application history.
+Use isolated temporary directories for tests. Do not run setup/reset or mutate
+candidate profile data unless the user explicitly requests it.
+
+## Codex tool substitutions
+
+Use Codex file and shell tools for Read/Write/Edit/Glob/Grep/Bash semantics,
+Codex web tools for WebSearch/WebFetch semantics, and Codex sub-agents for
+Task/agent semantics. Pass relevant source text inline when delegating review.
+Report PASS/PARTIAL/FAIL/NOT TESTED and identify any generated artifacts.
+
+## Interactive scrape execution
+
+- A user-entered `scrape` command in Codex must use the existing command-router
+  semantics while retrieving browser data through the connected Chrome
+  DevTools MCP session directly.
+- Do not start Playwright, headless Chromium, persistent profiles, or hidden
+  fallback navigation for interactive scrape. Standalone CLI execution is a
+  separate mode and must be labeled as such.
+- Use dedicated MCP tabs, preserve MCP tool evidence, pass normalized records
+  to the local TypeScript pipeline, and report `MCP_UNAVAILABLE` or
+  `SOURCE_UNAVAILABLE` explicitly when blocked.
+- Default interactive scrape selects HH, LinkedIn Jobs, LinkedIn Posts, and
+  LinkedIn Feed. Source-specific commands narrow this only when explicitly
+  requested.
+
+Persist each observed results page immediately. Search-page and detail
+budgets limit navigation, while storage includes every visible card. Use
+`node --experimental-strip-types tools/browser-automation/src/vacancy-cli.ts checkpoint --input <page.json> --run-id <runId>`
+for connected-session MCP collection. Use one runId for all pages and
+details of a search. The local JSON envelope accepts records, leads, query,
+observedAt, and source errors. Add --finish on the final page or a partial
+failure to publish the database report. Keep unresolved cards and original
+evidence. For daily vacancy lists and recommendations use the report's
+`dailyList`. Include only roles whose title or duties establish an IT
+function, in any industry. An IT employer, software tool usage or an
+ambiguous CTO or director title alone is insufficient. Keep uncertain
+roles out of the list until their IT remit is confirmed. Use `records`
+when the user explicitly requests the full discovery audit.

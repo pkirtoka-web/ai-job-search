@@ -1,0 +1,2 @@
+import { GOLDEN_FIXTURES, normalizeFixture } from "./golden-fixtures.ts"
+console.log(JSON.stringify({ state: "COMPLETED", count: GOLDEN_FIXTURES.length, observability: { searchQuery: "golden-local-fixtures", pagesVisited: 0, cardsFound: GOLDEN_FIXTURES.length, sponsoredExcluded: 0, duplicatesExcluded: 0, irrelevantExcluded: 0, detailsVisited: GOLDEN_FIXTURES.length, vacanciesReturned: GOLDEN_FIXTURES.length, validationErrors: 0, durationMs: 0 }, results: GOLDEN_FIXTURES.map(normalizeFixture) }, null, 2))

@@ -99,3 +99,21 @@ Last Updated on \today
 \newcommand{\closing}[1]{\raggedright\fontspec[Path = OpenFonts/fonts/raleway/]{Raleway-Medium}\fontsize{11pt}{13pt}\selectfont {#1 \\}\mbox{}\\\mbox{}\\ \normalfont}
 
 \newcommand{\signature}[1]{\raggedright\fontspec[Path = OpenFonts/fonts/raleway/]{Raleway-Medium}\fontsize{11pt}{13pt}\selectfont {#1 \\} \normalfont}
+
+% Cyrillic-safe variants: the bundled Lato/Raleway OTF/TTF files contain no
+% Cyrillic glyphs, so XeTeX silently DROPS every Cyrillic character when the
+% commands above are used with Russian text (no error, no warning - the PDF
+% just comes out with the Cyrillic words missing). Use these _cyr variants
+% for any Russian-language cover letter content instead. Segoe UI is used as
+% the Cyrillic-safe substitute: it is preinstalled on Windows (this repo's
+% compile environment) and is visually close to Lato/Raleway (clean modern
+% humanist sans). Do NOT add [Mapping=tex-text] to these \fontspec calls to
+% get "---"-to-em-dash ligature conversion - with Segoe UI that mapping also
+% corrupts plain "(" ")" into ornate Unicode parentheses (U+FD3E/FD3F).
+% Instead type real Unicode dash characters directly in the source (--,  --- )
+% - XeTeX passes them through to the font as-is, no ligature processing needed.
+\newcommand{\lettercontentcyr}[1]{\raggedright\fontspec{Segoe UI}\fontsize{11pt}{13pt}\selectfont {#1 \\}\mbox{}\\ \normalfont}
+
+\newcommand{\closingcyr}[1]{\raggedright\fontspec{Segoe UI}\fontsize{11pt}{13pt}\selectfont {#1 \\}\mbox{}\\\mbox{}\\ \normalfont}
+
+\newcommand{\signaturecyr}[1]{\raggedright\fontspec{Segoe UI}\fontsize{11pt}{13pt}\selectfont {#1 \\} \normalfont}
