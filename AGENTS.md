@@ -68,3 +68,25 @@ Preserve continuous numbering, vacancy URLs, discovery and application
 status, and unscored/pending items. The total number of visible vacancy
 rows must equal `dailyList.length`; check that before finishing.
 The full HTML/JSON report and any highlights are supplementary.
+
+### LinkedIn Jobs geography
+
+Default Jobs passes, in order: **United Arab Emirates**, **Worldwide**, then
+**Serbia**. Run all three independently in sequential MCP tabs, not as one
+combined location and not with the previous browser location. Use the
+`linkedInJobsUrl` builder in `tools/browser-automation/src/linkedin-geography.ts`
+for the first page and pagination. Apply the existing 14-day window.
+The page cap is two per geography; the LinkedIn Jobs detail budget remains
+five total. HH, LinkedIn Posts and Feed do not inherit these filters.
+
+Report `coverage.LINKEDIN_JOBS.locations` as separate slices with status and
+observed counts, plus the source's deduplicated total. The same vacancy
+discovered in multiple slices is one database vacancy with evidence for each
+search. Do not sum the geography counts into a unique total. A mismatched
+location, a block or empty DOM is not zero vacancies; only an explicit empty
+results state for the confirmed geography can be counted as zero. Worldwide
+describes where the search runs, not remote eligibility or sponsorship.
+
+Use `scrape linkedin --linkedin-location Serbia CTO` for a single explicit pass.
+This flag is repeatable. Defaults may also be replaced by input-file
+`linkedinLocations` or LinkedIn-only `LINKEDIN_JOB_LOCATIONS` (comma-separated).

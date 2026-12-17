@@ -13,6 +13,7 @@
     "browser:replay": "node --experimental-strip-types src/replay-cli.ts",
     "browser:hh": "node --experimental-strip-types src/run-adapter.ts hh",
     "browser:linkedin": "node --experimental-strip-types src/run-adapter.ts linkedin",
+    "test:linkedin-geography": "node --experimental-strip-types --test tests/linkedin-geography.node.test.ts",
     "test:persistence": "node --experimental-strip-types --test tests/vacancy-store.node.test.ts",
     "scrape": "node --experimental-strip-types src/command-router.ts scrape",
     "vacancies:migrate": "node --experimental-strip-types src/vacancy-cli.ts migrate --root ../.."

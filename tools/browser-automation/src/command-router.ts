@@ -3,20 +3,29 @@ import { loadLocalApplicationHistory } from "./history.ts"
 import { writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { applyReportFilters, parseReportFilters } from './report-dates.ts'
+import { resolveLinkedInLocations } from './linkedin-geography.ts'
 import { loadSourceRegistry } from './source-registry.ts'
 
-export type RoutedCommand = { channels: ("HH" | "LINKEDIN_JOBS" | "LINKEDIN_POSTS" | "LINKEDIN_FEED")[]; inputFile?: string; explicitQuery?: string }
+export type RoutedCommand = { channels: ("HH" | "LINKEDIN_JOBS" | "LINKEDIN_POSTS" | "LINKEDIN_FEED")[]; inputFile?: string; explicitQuery?: string; linkedinLocations?: string[] }
 export function routeScrapeArgs(args: string[]): RoutedCommand {
   const tokens = [...args]; if (tokens[0]?.toLowerCase() === "scrape") tokens.shift()
   let channels: RoutedCommand["channels"] = ["HH", "LINKEDIN_JOBS", "LINKEDIN_POSTS", "LINKEDIN_FEED"]
   if (/^hh\.ru?$/i.test(tokens[0] ?? "")) { channels = ["HH"]; tokens.shift() }
   else if (/^linkedin$/i.test(tokens[0] ?? "")) { channels = ["LINKEDIN_JOBS", "LINKEDIN_POSTS", "LINKEDIN_FEED"]; tokens.shift() }
+  const linkedinLocations: string[] = []
+  for (let i=0; i<tokens.length;) {
+    if (tokens[i] !== '--linkedin-location') { i++; continue }
+    const value = tokens[i+1]
+    if (!value?.trim() || value.startsWith('--')) throw new Error('--linkedin-location requires a location')
+    linkedinLocations.push(...value.split(','))
+    tokens.splice(i, 2)
+  }
   const filtersWithValues = new Set(['--published','--first-seen','--last-seen','--novelty','--timezone','--as-of'])
   for(let i=tokens.length-1;i>=0;i--)if(filtersWithValues.has(tokens[i]))tokens.splice(i,2)
   const rest = tokens.filter(v => v && !['--headless','--standalone','continue'].includes(v))
   const file = rest.find(v => /[\\/]/.test(v) || /\.(txt|md|json)$/i.test(v))
   const explicitQuery = rest.filter(v => v !== file).join(" ") || undefined
-  return { channels, inputFile: file, explicitQuery }
+  return { channels, inputFile: file, explicitQuery, ...(linkedinLocations.length ? { linkedinLocations } : {}) }
 }
 export async function runScrapeCommand(args = process.argv.slice(2), options: {root?:string; client?:any} = {}): Promise<any> {
   const { PersistentSearch } = await import('./persistent-search.ts')
@@ -33,8 +42,12 @@ export async function runScrapeCommand(args = process.argv.slice(2), options: {r
   const filters=parseReportFilters(args,asOfIndex<0?new Date().toISOString():args[asOfIndex+1],timezone)
   const query = routed.explicitQuery ?? file?.parameters.query ?? process.env.BROWSER_QUERY ?? "CTO CIO CDTO Head of Technology"
   const queries = query === "CTO CIO CDTO Head of Technology" ? ["CTO", "CIO", "CDTO", "Head of Technology", "Head of Engineering"] : [query]
-  const params = { timezone, query, queries, location: file?.parameters.location ?? process.env.BROWSER_LOCATION, maxPages: file?.parameters.maxSearchPages ?? file?.parameters.maxPages ?? 2, saveAllObservedCards: true, maxDetails: file?.parameters.maxDetails ?? 5, channels: routed.channels, rawCommand: args.join(" "), resolvedCommand: `scrape ${routed.channels.join(",")}`, configurationSources: [routed.inputFile ? "input-file" : "default-profile", routed.explicitQuery ? "explicit-command" : "default-query"], appliedOverrides: [routed.explicitQuery ? "explicit-query" : "none"], entryPoint: "tools/browser-automation/src/command-router.ts" }
-  console.log(JSON.stringify({ event: "SEARCH_CONFIGURATION", sources: routed.channels, parameters: params, inputFile: file?.path ?? null }))
+  const channels = (file?.parameters.channels ?? routed.channels) as RoutedCommand["channels"]
+  const linkedinLocations = channels.includes("LINKEDIN_JOBS")
+    ? resolveLinkedInLocations(routed.linkedinLocations ?? file?.parameters.linkedinLocations ?? process.env.LINKEDIN_JOB_LOCATIONS)
+    : undefined
+  const params = { timezone, query, queries, location: file?.parameters.location ?? process.env.BROWSER_LOCATION, linkedinLocations, maxPages: file?.parameters.maxSearchPages ?? file?.parameters.maxPages ?? 2, saveAllObservedCards: true, maxDetails: file?.parameters.maxDetails ?? 5, channels, rawCommand: args.join(" "), resolvedCommand: `scrape ${channels.join(",")}`, configurationSources: [routed.inputFile ? "input-file" : "default-profile", routed.explicitQuery ? "explicit-command" : "default-query"], appliedOverrides: [routed.explicitQuery ? "explicit-query" : "none"], entryPoint: "tools/browser-automation/src/command-router.ts" }
+  console.log(JSON.stringify({ event: "SEARCH_CONFIGURATION", sources: channels, parameters: params, inputFile: file?.path ?? null }))
   const session = await new PersistentSearch(options.root??(process.cwd().endsWith('browser-automation')?resolve(process.cwd(),'../..'):process.cwd()),undefined,params).init()
   const finish=async(errors:any[])=>{
     const report=session.finish(errors)
@@ -46,7 +59,7 @@ export async function runScrapeCommand(args = process.argv.slice(2), options: {r
     try {
       const { runMcpScrape } = await import('./mcp-scrape.ts')
       const sourceRegistry=file?await loadSourceRegistry(file.path):undefined
-      const errors = await runMcpScrape(session,{...params,sourceRegistry,channels:file?.parameters.channels??params.channels,continue:args.includes('continue')},options.client)
+      const errors = await runMcpScrape(session,{...params,sourceRegistry,continue:args.includes('continue')},options.client)
       const report=await finish(errors);console.log(JSON.stringify(report,null,2));return report
     } catch(error) {session.finish([{status:'FAILED',error:String(error)}]);throw error} finally {session.close()}
   }

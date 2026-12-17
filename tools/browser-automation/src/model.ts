@@ -71,6 +71,7 @@ export type SearchRequest = {
   maxSavedCards?: number
   query: string
   location?: string
+  linkedinLocations?: readonly import("./linkedin-geography.ts").LinkedInLocation[]
   filters?: Record<string, string | string[] | number | boolean>
   maxPages?: number
   maxCards?: number
@@ -79,4 +80,4 @@ export type SearchRequest = {
 
 export type RelevanceState = "MATCH" | "POSSIBLE_MATCH" | "REJECTED" | "UNKNOWN"
 export type FieldProvenance = { source: BrowserSource; sourceUrl: string; method: string; evidence?: string; capturedAt: string }
-export type SearchObservability = { searchQuery: string; pagesVisited: number; cardsFound: number; sponsoredExcluded: number; duplicatesExcluded: number; irrelevantExcluded: number; detailsVisited: number; vacanciesReturned: number; validationErrors: number; durationMs: number }
+export type SearchObservability = { searchQuery: string; pagesVisited: number; cardsFound: number; sponsoredExcluded: number; duplicatesExcluded: number; irrelevantExcluded: number; detailsVisited: number; vacanciesReturned: number; validationErrors: number; durationMs: number; locations?: Array<{requestedLocation:string;status:string;pages:number;error?:string}> }

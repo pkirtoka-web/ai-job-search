@@ -65,8 +65,8 @@ export function processCollectedRecords(records: Array<{ vacancy: UnifiedVacancy
   return { records: reconciled, invariant: { discovered: reconciled.length, admitted: reconciled.filter(r => r.processingResult === "ADMITTED").length, excluded: reconciled.filter(r => r.processingResult === "EXCLUDED").length, duplicates, quarantined: reconciled.filter(r => r.processingResult === "QUARANTINED").length, failed: reconciled.filter(r => r.processingResult === "FAILED").length } }
 }
 
-export async function runUnifiedSearch(config: UnifiedSearchConfig, manager = new BrowserManager(), history?: ApplicationHistory): Promise<{ records: OrchestratorRecord[]; channels: Record<Channel, { status: string; count: number; error?: string }>; channelErrors: Array<{ channel: Channel; error: string; status: string }>; invariant: { discovered: number; admitted: number; excluded: number; duplicates: number; quarantined: number; failed: number } }> {
-  const channels: Record<Channel, { status: string; count: number; error?: string }> = {
+export async function runUnifiedSearch(config: UnifiedSearchConfig, manager = new BrowserManager(), history?: ApplicationHistory): Promise<{ records: OrchestratorRecord[]; channels: Record<Channel, { status: string; count: number; error?: string; locations?: NonNullable<import("./model.ts").SearchObservability["locations"]> }>; channelErrors: Array<{ channel: Channel; error: string; status: string }>; invariant: { discovered: number; admitted: number; excluded: number; duplicates: number; quarantined: number; failed: number } }> {
+  const channels: Record<Channel, { status: string; count: number; error?: string; locations?: NonNullable<import("./model.ts").SearchObservability["locations"]> }> = {
     HH: { status: "NOT_RUN", count: 0 }, LINKEDIN_JOBS: { status: "NOT_RUN", count: 0 }, LINKEDIN_POSTS: { status: "NOT_AVAILABLE", count: 0, error: "No Posts adapter exposed by Browser Provider" }, LINKEDIN_FEED: { status: "NOT_AVAILABLE", count: 0, error: "No Feed adapter exposed by Browser Provider" },
   }
   const records: OrchestratorRecord[] = []
@@ -78,7 +78,14 @@ export async function runUnifiedSearch(config: UnifiedSearchConfig, manager = ne
       for (const query of queries) {
         const request = { ...config, query }
         if (channel === "HH") { const a = new HhBrowserAdapter({ manager }); const values = await a.search(request); records.push(...values.map(v => toRecord(history ? reconcileApplication(v, history) : v, "HH"))); channels.HH = { status: "PASS", count: (channels.HH.count ?? 0) + values.length } }
-        else if (channel === "LINKEDIN_JOBS") { const a = new LinkedInBrowserAdapter({ manager }); const values = await a.search(request); records.push(...values.map(v => toRecord(history ? reconcileApplication(v, history) : v, "LINKEDIN_JOBS"))); channels.LINKEDIN_JOBS = { status: "PASS", count: (channels.LINKEDIN_JOBS.count ?? 0) + values.length } }
+        else if (channel === "LINKEDIN_JOBS") { const a = new LinkedInBrowserAdapter({ manager })
+          const values = await a.search(request)
+          records.push(...values.map(v => toRecord(history ? reconcileApplication(v, history) : v, "LINKEDIN_JOBS")))
+          const locations = a.lastObservability?.locations ?? []
+          const problems = locations.filter(l => l.error)
+          const status = problems.length ? locations.some(l=>l.pages>0) ? "PARTIAL" : "SOURCE_UNAVAILABLE" : "PASS"
+          channels.LINKEDIN_JOBS = { status, count: (channels.LINKEDIN_JOBS.count ?? 0) + values.length, locations }
+          if(problems.length)channelErrors.push({channel,status,error:problems.map(l=>l.requestedLocation+": "+l.error).join("; ")}) }
       }
     } catch (error) { const status = error instanceof BrowserAutomationError ? error.state : "FAILED"; const message = error instanceof Error ? error.message : String(error); channels[channel] = { status, count: channels[channel].count, error: message }; channelErrors.push({ channel, status, error: message }) }
   }
