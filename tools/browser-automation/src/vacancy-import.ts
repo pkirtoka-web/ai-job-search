@@ -2,7 +2,8 @@ import { readFileSync, readdirSync, mkdirSync, copyFileSync, writeFileSync, exis
 import { resolve, relative, dirname } from 'node:path'
 import { VacancyStore, identity, hash, normalize } from './vacancy-store.ts'
 
-export function decodeEvidence(value:any):any { if(!value)return null;const text=value.content?.find((c:any)=>c.type==='text')?.text;if(!text)return value;const body=text.match(/```(?:json)?\s*([\s\S]*?)\s*```/)?.[1];try{return JSON.parse(body??text)}catch{return text} }
+import {decodeEvidence} from './decode-evidence.ts'
+export {decodeEvidence}
 export function acceptanceCards(data:any):any[]{
  const evidence=data.evidence??{}, jobs=decodeEvidence(evidence.jobsEvidence), cards=decodeEvidence(evidence.jobCards)??[], snapshot=decodeEvidence(evidence.jobsSnapshot)??''
  const blocks=(jobs?.text??'').split(/\n\n+/).map((s:string)=>s.trim())

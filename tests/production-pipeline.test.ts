@@ -4,7 +4,7 @@ import { CareerPortalExecutor } from "../tools/browser-automation/src/career-por
 
 function mockTransport() {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = []
-  return { calls, listTools: async () => ({ tools: [{ name: "new_page" }, { name: "take_snapshot" }, { name: "evaluate_script" }, { name: "close_page" }] }), callTool: async (name: string, args: Record<string, unknown>) => { calls.push({ name, args }); if (name === "new_page") return { pageId: 10 }; if (name === "take_snapshot") return { content: [{ type: "text", text: 'uid=1_1 textbox "Профессия или направление"' }] }; if (name === "evaluate_script") return { content: [{ type: "text", text: '```json\n[{"title":"Руководитель разработки","url":"https://example.test/vacancy/12345","raw":"Руководитель разработки"}]\n```' }] }; return {} } }
+  return { calls, listTools: async () => ({ tools: [{ name: "new_page" }, { name: "take_snapshot" }, { name: "evaluate_script" }, { name: "close_page" }] }), callTool: async (name: string, args: Record<string, unknown>) => { calls.push({ name, args }); if (name === "list_pages") return []; if (name === "new_page") return { pageId: 10 }; if (name === "take_snapshot") return { content: [{ type: "text", text: 'uid=1_1 textbox "Профессия или направление"' }] }; if (name === "evaluate_script") return { content: [{ type: "text", text: '```json\n[{"title":"Директор по разработке","url":"https://example.test/vacancy/12345","raw":"Директор по разработке"}]\n```' }] }; return {} } }
 }
 
 describe("programmatic Chrome MCP pipeline", () => {

@@ -40,9 +40,25 @@ Report PASS/PARTIAL/FAIL/NOT TESTED and identify any generated artifacts.
 - Use dedicated MCP tabs, preserve MCP tool evidence, pass normalized records
   to the local TypeScript pipeline, and report `MCP_UNAVAILABLE` or
   `SOURCE_UNAVAILABLE` explicitly when blocked.
-- Default interactive scrape selects HH, LinkedIn Jobs, LinkedIn Posts, and
-  LinkedIn Feed. Source-specific commands narrow this only when explicitly
-  requested.
+Default `scrape` and `scrape Source.txt` resolve job_scraper/Source.txt
+relative to command-router.ts's repository root. Read UTF-8, record the
+SHA-256 and execute every eligible registry portal plus HH, LinkedIn Jobs,
+Posts and Feed. A file error is SOURCE_FILE_ERROR with path and cause.
+An explicit path replaces the registry. Only source-specific commands
+such as `scrape hh.ru` or `scrape linkedin` bypass it. Use `scrape continue`
+to resume the unfinished checkpoint. Never reuse a previous report as evidence.
+
+Use the router and BrowserTabManager for interactive work. With a connected
+host set SCRAPE_CONNECTED=1 for the command process and relay only the
+requested MCP methods through the existing Chrome DevTools tools. The
+line protocol is documented in tools/browser-automation/src/connected.ts.
+One source at a time, one listing plus one detail at most. Open tagged blank
+pages, register their IDs before navigation, close details in finally and
+verify every closure via list_pages. Halt on CLEANUP_UNVERIFIED. Never close
+unowned pages. Store only page IDs from the pre-existing inventory.
+Inspect job controls and pagination. A homepage or unsupported DOM cannot
+prove zero results. Save all cards before selecting details. Validate the
+run with node --experimental-strip-types tools/browser-automation/src/verify-scrape.ts <runId>.
 
 Persist each observed results page immediately. Search-page and detail
 budgets limit navigation, while storage includes every visible card. Use
@@ -68,6 +84,23 @@ Preserve continuous numbering, vacancy URLs, discovery and application
 status, and unscored/pending items. The total number of visible vacancy
 rows must equal `dailyList.length`; check that before finishing.
 The full HTML/JSON report and any highlights are supplementary.
+
+### LinkedIn Feed
+
+Resolve `scrape linkedin jobs and feed` to Jobs and Feed, keeping the default
+job query. `scrape linkedin feed` selects only Feed. For interactive Feed use
+the shared algorithm in `tools/browser-automation/src/linkedin-feed.ts` through
+the direct MCP checkpoint loop in `.agents/skills/job-scraper-codex/SKILL.md`.
+Read the initial batch, scroll up to 50 screens and check the configured
+authors' recent publications in separate MCP tabs. Continue while the
+checkpoint returns `next`, even when the current view repeats earlier posts.
+Report the stop reason, partial coverage and distinct publication count.
+
+Review the saved `leads` with `hiringSignal` first, then check the other
+publications for relevant hiring text. Include relevant unverified hiring
+posts separately in chat with the author, role and observed permalink or
+an explicitly labelled author link. Preserve the numbered Jobs list and
+keep publications out of its vacancy count.
 
 ### LinkedIn Jobs geography
 

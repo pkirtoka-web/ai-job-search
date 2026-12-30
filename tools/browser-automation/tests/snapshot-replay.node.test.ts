@@ -43,6 +43,9 @@ test('canonical CLI replays December capture into an isolated DB and keeps histo
 
 test('canonical command preserves cards and reports provider failure, not a zero result',async()=>{
  const root=mkdtempSync(resolve(tmpdir(),'scrape-command-'))
+ const fs=await import('node:fs')
+ fs.mkdirSync(resolve(root,'job_scraper'))
+ fs.writeFileSync(resolve(root,'job_scraper/Source.txt'),'Reference https://hh.ru/article/work_in_hh')
  let id=0;const urls=new Map<number,string>()
  const client:any={connect:async()=>{},disconnect:async()=>{},listPages:async()=>[],closeOwnedPage:async()=>{},
   newPage:async(url:string)=>{if(url.includes('linkedin'))throw new Error('fixture unavailable');urls.set(++id,url);return {pageId:id}},

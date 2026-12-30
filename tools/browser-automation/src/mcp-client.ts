@@ -26,7 +26,7 @@ export class ChromeDevToolsMcpClient {
   async listTools(): Promise<McpTool[]> { const result = this.options.transport ? await this.options.transport.listTools() : await this.client!.listTools(); const tools = (result.tools ?? []) as McpTool[]; this.tools = new Map(tools.map(tool => [tool.name, tool])); return tools }
   getToolSchema(name: string): McpTool | undefined { return this.tools.get(name) }
   async callTool(name: string, args: Record<string, unknown> = {}): Promise<any> { if (!this.connected) await this.connect(); return this.options.transport ? this.options.transport.callTool(name, args) : this.client!.callTool({ name, arguments: args }) }
-  private async call(names: string[], args: Record<string, unknown>): Promise<any> { const name = names.find(candidate => this.tools.has(candidate)) ?? names[0]; return this.callTool(name, args) }
+  private async call(names: string[], args: Record<string, unknown>): Promise<any> { const name = names.find(candidate => this.tools.has(candidate)) ?? names[0]; const result=await this.callTool(name, args); if(result?.isError)throw Error(String(result.content?.[0]?.text??name).slice(0,240)); return result }
   async listPages(): Promise<any> { return this.call(["list_pages"], {}) }
   async newPage(url: string, background = true): Promise<any> { return this.call(["new_page"], { url, background }) }
   async navigatePage(pageId: number, url: string, timeout = 30000): Promise<any> { return this.call(["navigate_page"], { pageId, url, type: "url", timeout }) }
@@ -35,5 +35,5 @@ export class ChromeDevToolsMcpClient {
   async click(pageId: number, uid: string): Promise<any> { return this.call(["click"], { pageId, uid, includeSnapshot: false }) }
   async fill(pageId: number, uid: string, value: string): Promise<any> { return this.call(["fill"], { pageId, uid, value, includeSnapshot: false }) }
   async closeOwnedPage(pageId: number): Promise<any> { return this.call(["close_page"], { pageId }) }
-  async disconnect(): Promise<void> { if (!this.connected) return; await this.transport?.close(); this.connected = false; this.client = undefined; this.transport = undefined; this.tools.clear() }
+  async disconnect(): Promise<void> { if (!this.connected) return; await this.client?.close(); this.connected = false; this.client = undefined; this.transport = undefined; this.tools.clear() }
 }

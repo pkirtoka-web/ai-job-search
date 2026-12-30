@@ -13,7 +13,7 @@ export type SourceEntry = { sourceEntryId: string; companyName: string; supplied
 export type SourceRegistryItem = SourceEntry & { sourceId: string; companyId: string; portalId: string | null; sourceGroupId: string; urlVerificationStatus: "SUPPLIED" | "URL_UNVERIFIED" | "REFERENCE_ONLY"; executionStatus: "PENDING" | "ALIAS" | "REFERENCE_ONLY" | "SEARCHED_WITH_RESULTS" | "SEARCHED_NO_MATCH" | "BLOCKED" | "CAREER_LISTING_NOT_FOUND" | "FAILED"; searchMethod: string; lastCheckedAt: string | null; redirectUrl: string | null; discoveredVacancies: number; errors: string[]; evidence: string[] }
 
 function clean(value: string) { return value.replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").replace(/[—–-]\s*$/, "").trim() }
-function domainOf(url: string | null) { if (!url) return null; try { return new URL(url).hostname.toLowerCase().replace(/^www\./, "") } catch { return null } }
+function domainOf(url: string | null) { if (!url) return null; try { const parsed=new URL(url); if(!/^https?:$/.test(parsed.protocol)||parsed.username||parsed.password)return null; return parsed.hostname.toLowerCase().replace(/^www\./, "") } catch { return null } }
 function categoryFor(line: string) { const s = line.toLowerCase(); if (/hh|headhunter|linkedin/.test(s)) return "JOB_SEARCH"; if (/банк|bank|tinkoff|t-банк|qiwi|finam|sber|vtb|газпром/.test(s)) return "BANKS_FINTECH"; if (/ozon|wildberries|x5|magnit|lamoda|lenta|ашан|dns|retail|market/.test(s)) return "ECOMMERCE_RETAIL"; return "TECH_TELECOM_OTHER" }
 function typeFor(company: string, url: string | null, line: string): SourceType { const s = `${company} ${url ?? ""} ${line}`.toLowerCase(); if (/work_in_hh|article\//.test(s)) return "REFERENCE_ONLY"; if (/linkedin only|через linkedin|публикуются через linkedin/.test(s)) return "LINKEDIN_ONLY"; if (/linkedin/.test(s)) return "LINKEDIN"; if (/hh\.ru/.test(s)) return "JOB_BOARD"; return url ? "COMPANY_CAREER_SITE" : "URL_UNVERIFIED" }
 
@@ -28,8 +28,8 @@ export function parseSourceText(raw: string): { roles: typeof ROLE_TAXONOMY; ent
     const hasSourceMarker = urls.length > 0 || /linkedin only|через linkedin|точн(ой|ой) ссылк|карьерн(ый|ом) сайт|источник(и)? для поиска/i.test(line)
     if (!hasSourceMarker || /^задача:|^источник/i.test(line)) continue
     const beforeUrl = clean(line.split(/https?:\/\//i)[0].split(/(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+/i)[0]).replace(/[:—–-]\s*$/, "").trim()
-    const companyName = linkedInOnlyLine ? "LinkedIn" : beforeUrl.replace(/^(?:[-*]\s*)/, "") || (urls[0] ? new URL(urls[0]).hostname : `Source entry ${index + 1}`)
-    const suppliedUrl = urls[0] ?? null
+    const companyName = linkedInOnlyLine ? "LinkedIn" : beforeUrl.replace(/^(?:[-*]\s*)/, "") || (domainOf(urls[0]) ?? `Source entry ${index + 1}`)
+    const suppliedUrl = domainOf(urls[0]) ? urls[0] : null
     const sourceType = typeFor(companyName, suppliedUrl, line)
     entries.push({ sourceEntryId: `source-entry-${String(index + 1).padStart(3, "0")}`, companyName, suppliedUrl, canonicalDomain: domainOf(suppliedUrl), sourceType, aliases: [], sourceCategory: categoryFor(line), originalLine: line, notes: suppliedUrl ? undefined : line })
   }
@@ -39,7 +39,8 @@ export function parseSourceText(raw: string): { roles: typeof ROLE_TAXONOMY; ent
 export function buildSourceRegistry(entries: SourceEntry[], checkedAt: string | null = null): SourceRegistryItem[] {
   const byDomain = new Map<string, SourceRegistryItem>()
   return entries.map(entry => {
-    const key = entry.canonicalDomain ?? `${entry.companyName}:${entry.sourceEntryId}`
+    const address=entry.suppliedUrl&&entry.canonicalDomain?new URL(entry.suppliedUrl):null
+    const key = address ? entry.canonicalDomain+address.pathname.replace(/\/+$/,'')+address.search : entry.sourceEntryId
     const existing = entry.canonicalDomain ? byDomain.get(key) : undefined
     if (existing) { existing.aliases = [...new Set([...existing.aliases, entry.companyName])]; return { ...entry, sourceId: entry.sourceEntryId, companyId: `company-${entry.sourceEntryId.replace("source-entry-", "")}`, portalId: existing.portalId, sourceGroupId: existing.sourceGroupId, aliases: [existing.companyName, ...existing.aliases], urlVerificationStatus: entry.sourceType === "URL_UNVERIFIED" ? "URL_UNVERIFIED" : "SUPPLIED", executionStatus: "ALIAS", searchMethod: existing.searchMethod, lastCheckedAt: existing.lastCheckedAt, redirectUrl: existing.redirectUrl, discoveredVacancies: 0, errors: [], evidence: [`Alias of ${existing.sourceId}`] } }
     const sourceId = `source-${String(byDomain.size + 1).padStart(3, "0")}`

@@ -14,6 +14,7 @@
     "browser:hh": "node --experimental-strip-types src/run-adapter.ts hh",
     "browser:linkedin": "node --experimental-strip-types src/run-adapter.ts linkedin",
     "test:linkedin-geography": "node --experimental-strip-types --test tests/linkedin-geography.node.test.ts",
+    "test:linkedin-feed": "node --experimental-strip-types --test tests/linkedin-feed.node.test.ts tests/linkedin-feed-dom.node.test.ts tests/linkedin-feed-checkpoint.node.test.ts",
     "test:persistence": "node --experimental-strip-types --test tests/vacancy-store.node.test.ts",
     "scrape": "node --experimental-strip-types src/command-router.ts scrape",
     "vacancies:migrate": "node --experimental-strip-types src/vacancy-cli.ts migrate --root ../.."

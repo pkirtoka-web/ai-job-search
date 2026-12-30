@@ -11,7 +11,7 @@ export const normalize = (v: any) => String(v ?? '').normalize('NFKC').toLowerCa
 export function identity(r: any) {
   const supplied = r.canonicalUrl ?? r.canonicalJobUrl ?? r.jobUrl ?? r.vacancyUrl ?? r.url ?? r.originalUrl ?? null
   const source = /hh\./i.test(supplied ?? '') || /^(hh|HH)/.test(r.source ?? r.channel ?? '') ? 'hh' : /linkedin/i.test(supplied ?? '') || /linkedin/i.test(r.source ?? r.channel ?? r.discoveryChannel ?? '') ? 'linkedin' : r.source ?? 'career'
-  const externalVacancyId = r.externalVacancyId ?? supplied?.match(/(?:vacancy|jobs\/view)\/[^/?]*?(\d+)(?:[/?]|$)/)?.[1] ?? null
+  const externalVacancyId = r.externalVacancyId ?? (source==='career'?null:supplied?.match(/(?:vacancy|jobs\/view)\/[^/?]*?(\d+)(?:[/?]|$)/)?.[1] ?? null)
   let canonicalUrl: string | null = null
   if (supplied) { try { const u = new URL(supplied); if (!/\/search|\/feed|\/posts/.test(u.pathname)) { u.hash=''; for(const k of [...u.searchParams.keys()]) if(/utm|tracking|ref|hhtm|query|from/i.test(k))u.searchParams.delete(k); canonicalUrl=u.toString().replace(/\/$/,'') } } catch {} }
   if(externalVacancyId && source==='hh')canonicalUrl=`https://hh.ru/vacancy/${externalVacancyId}`
@@ -93,7 +93,11 @@ export class VacancyStore {
   if(company && title && !priorObservation)for(const c of this.db.prepare("SELECT internalVacancyId FROM vacancies WHERE internalVacancyId!=? AND (fingerprint=? OR (json_extract(payload,'$.company')=? COLLATE NOCASE AND json_extract(payload,'$.originalTitle')=? COLLATE NOCASE)) AND (identityStatus!='RESOLVED' OR ?!='RESOLVED')").all(internalVacancyId,fingerprint,company,title,identityStatus) as any[])this.db.prepare('INSERT OR IGNORE INTO identity_reviews VALUES(?,?,?,?)').run(internalVacancyId,c.internalVacancyId,'Fingerprint candidate; not merged','NEEDS_REVIEW')
   return internalVacancyId
  }
- lead(runId:string,r:any){this.db.prepare('INSERT OR IGNORE INTO opportunity_leads VALUES(?,?,?)').run(hash(r.originalPostUrl??r),runId,JSON.stringify(r))}
+ lead(runId:string,r:any){
+  const key=hash(r.originalPostUrl??r)
+  this.db.prepare('INSERT OR IGNORE INTO opportunity_leads VALUES(?,?,?)').run(key,runId,JSON.stringify(r))
+  return key
+ }
  resolveIdentity(id:string,r:any):boolean {
   const ident=identity(r);if(!ident.externalVacancyId&&!ident.canonicalUrl)return false
   const other:any=this.db.prepare('SELECT internalVacancyId FROM vacancy_sources WHERE (source=? AND externalVacancyId=?) OR canonicalUrl=?').get(ident.source,ident.externalVacancyId,ident.canonicalUrl)
@@ -121,8 +125,19 @@ export class VacancyStore {
   const config=JSON.parse(run.config), timezone=config.timezone??'Europe/Moscow', reportDay=calendarDay(run.startedAt,timezone)
   const metrics={totalDiscovered:records.length,uniqueVacancies:records.length,new:count(r=>r.discoveryStatus==='NEW'),old:count(r=>r.discoveryStatus==='OLD'),unknownNovelty:count(r=>r.discoveryStatus==='UNKNOWN'),detailed:count(r=>r.enrichmentStatus==='COMPLETE'),pending:count(r=>r.enrichmentStatus==='PENDING'),excluded:count(r=>Boolean(r.exclusionReason)&&r.relevanceStatus==='REJECTED'),unenriched:count(r=>r.enrichmentStatus==='PENDING'&&!(r.exclusionReason&&r.relevanceStatus==='REJECTED')),relevant:count(r=>r.relevanceStatus==='MATCH'),irrelevant:count(r=>['REJECTED','LOW_FIT'].includes(r.relevanceStatus)),previouslyApplied:count(r=>['APPLIED','REJECTED','IN_PROCESS'].includes(r.applicationStatus)),publishedToday:count(r=>Boolean(reportDay&&calendarDay(r.datePosted,timezone)===reportDay)),changed:count(r=>r.changeStatus!=='UNCHANGED'),databaseSize:(this.db.prepare('SELECT count(*) AS n FROM vacancies').get() as any).n,sourceErrors:JSON.parse(run.errors).length}
   const dailyList=records.filter(showInDailyList)
-  return {runId,status:run.status,startedAt:run.startedAt,timezone,coverage:config.coverage??null,metrics,records,dailyList,dailyChatPages:renderDailyChat(dailyList),leads:this.db.prepare('SELECT payload FROM opportunity_leads WHERE runId=?').all(runId).map((v:any)=>JSON.parse(v.payload)),errors:JSON.parse(run.errors)}
+  const disposition=(r:any)=>['ARCHIVED','CLOSED','REMOVED'].includes(r.availabilityStatus)||['APPLIED','REJECTED','IN_PROCESS'].includes(r.applicationStatus)?'EXCLUDED':r.availabilityStatus!=='ACTIVE'||r.applicationStatus!=='NOT_APPLIED'||r.discoveryStatus==='UNKNOWN'?'NEEDS_REVIEW':'ACTIVE'
+  for(const r of records)r.shortlistStatus=disposition(r)
+  const activeShortlist=dailyList.filter(r=>r.shortlistStatus==='ACTIVE'&&r.relevanceStatus==='MATCH')
+  return {activeShortlist,runId,status:run.status,startedAt:run.startedAt,timezone,coverage:config.coverage??null,metrics,records,dailyList,dailyChatPages:renderDailyChat(dailyList),leads:this.db.prepare('SELECT payload FROM opportunity_leads WHERE runId=?').all(runId).map((v:any)=>JSON.parse(v.payload)),errors:JSON.parse(run.errors)}
  }
- writeReport(runId:string,root:string){const report=this.report(runId);const esc=(v:any)=>String(v??'UNKNOWN').replace(/\|/g,'\\|').replace(/[\r\n]+/g,' ');const md=[`# Search results — ${runId}`,'',`Status: ${report.status}`,'',JSON.stringify(report.metrics),'','| Discovery | Company | Title | Source | URL | Published | First seen | Last seen | Fit | Availability | Application | Relevance | Enrichment |','|---|---|---|---|---|---|---|---|---|---|---|---|---|',...report.records.map(r=>'| '+[r.discoveryStatus,r.company,r.originalTitle,r.source,r.canonicalUrl?`[Open](${r.canonicalUrl})`:'IDENTITY_UNRESOLVED',r.datePosted??(r.datePostedApproximate?`~${r.datePostedApproximate} (${r.publicationDateRaw})`:r.publicationDateRaw),r.firstSeenAt,r.lastSeenAt,r.fitScore??'NOT_SCORED',r.availabilityStatus,r.applicationStatus,r.relevanceStatus,r.enrichmentStatus].map(esc).join(' | ')+' |'),'','## Publications and unverified leads','',...report.leads.map(r=>'- '+esc(r.title??r.originalTitle??r.text??JSON.stringify(r)))].join('\n');mkdirSync(resolve(root,'job_scraper/runs'),{recursive:true});writeFileSync(resolve(root,'job_scraper/runs',runId+'-it.md'),report.dailyChatPages.join('\n\n---\n\n')+'\n');for(const name of ['unified-search-results',`job_scraper/runs/${runId}`]){writeFileSync(resolve(root,name+'.json'),JSON.stringify(report,null,2));writeFileSync(resolve(root,name+'.md'),md)}return report}
+ writeReport(runId:string,root:string){const report=this.report(runId);const esc=(v:any)=>String(v??'UNKNOWN').replace(/\|/g,'\\|').replace(/[\r\n]+/g,' ');
+  const publications=report.leads.slice().sort((a,b)=>Number(!!b.hiringSignal)-Number(!!a.hiringSignal)).map(lead=>{
+   if(!lead.hiringSignal)return '- '+esc(lead.title??lead.originalTitle??lead.text??JSON.stringify(lead))
+   const link=lead.originalPostUrl||lead.authorProfileUrl
+   const reference=typeof link==='string'&&/^https:\/\/(?:[\w-]+\.)*linkedin\.com\/[^\s<>()]+$/i.test(link)
+     ? ` [${lead.originalPostUrl?'Post':'Author profile'}](${link})` : ''
+   return `- **Hiring signal** · ${esc(lead.authorFullName)}${reference} · ${esc(lead.body||lead.text)}`
+  })
+  const md=[`# Search results — ${runId}`,'',`Status: ${report.status}`,'',JSON.stringify(report.metrics),'','| Discovery | Company | Title | Source | URL | Published | First seen | Last seen | Fit | Availability | Application | Relevance | Enrichment |','|---|---|---|---|---|---|---|---|---|---|---|---|---|',...report.records.map(r=>'| '+[r.discoveryStatus,r.company,r.originalTitle,r.source,r.canonicalUrl?`[Open](${r.canonicalUrl})`:'IDENTITY_UNRESOLVED',r.datePosted??(r.datePostedApproximate?`~${r.datePostedApproximate} (${r.publicationDateRaw})`:r.publicationDateRaw),r.firstSeenAt,r.lastSeenAt,r.fitScore??'NOT_SCORED',r.availabilityStatus,r.applicationStatus,r.relevanceStatus,r.enrichmentStatus].map(esc).join(' | ')+' |'),'','## Publications and unverified leads','',...publications].join('\n');mkdirSync(resolve(root,'job_scraper/runs'),{recursive:true});writeFileSync(resolve(root,'job_scraper/runs',runId+'-it.md'),report.dailyChatPages.join('\n\n---\n\n')+'\n');for(const name of ['unified-search-results',`job_scraper/runs/${runId}`]){writeFileSync(resolve(root,name+'.json'),JSON.stringify(report,null,2));writeFileSync(resolve(root,name+'.md'),md)}return report}
  close(){this.db.close()}
 }

@@ -1,5 +1,66 @@
-задача: Поиск описание вакансии CTO,CIO,CDTO,Head of Engineering, Head of Technology так в русской версии с расшифровкой аббревиатуры. Для каждой вакансии необходимо указать источник, ссылку на источник. Список источников для поиска:
-Источники для поиска:
+вакансии CTO, CIO, CDTO, Head of Engineering, Head of Technology
+
+🇺🇸 США и Северная Америка
+Erebor (США): https://www.erebor.com/careers
+
+Flex (Нью-Йорк): https://www.flex.com/careers
+
+Relay (Торонто, Канада): https://relayfi.com/careers
+
+Mercury (Сан-Франциско): https://mercury.com/careers
+
+Acorns (Ирвайн): https://www.acorns.com/careers
+
+Novo (Нью-Йорк): https://www.novo.co/careers
+
+Wealthsimple (Торонто, Канада): https://www.wealthsimple.com/en-ca/careers
+
+🇪🇺 Европа и Великобритания
+Capital on Tap (Лондон, Великобритания): https://www.capitalontap.com/careers
+
+Lendable / Zable (Лондон, Великобритания): https://careers.zable.com
+
+Qonto (Париж, Франция): https://qonto.com/en/careers
+
+iwoca (Лондон, Великобритания): https://www.iwoca.co.uk/careers
+
+Finom (Амстердам, Нидерланды): https://careers.finom.co
+
+Allica Bank (Лондон, Великобритания): https://www.allica.bank/careers
+
+Revolut (Лондон, Великобритания): https://www.revolut.com/careers
+
+Zopa Bank (Лондон, Великобритания): https://careers.zopa.com
+
+🌏 Азия и Ближний Восток
+Mal (ОАЭ): https://careers.mal.ai/
+
+slice (Бангалор, Индия): https://www.sliceit.com/careers
+
+Maya (Мандалуйонг, Филиппины): https://www.maya.ph/careers
+
+BharatPe (Нью-Дели, Индия): https://bharatpe.com/careers
+
+TBC Uzbekistan (Ташкент, Узбекистан): https://tbcbank.uz/careers
+
+Navi (Бангалор, Индия): https://navi.com/careers
+
+Salmon Group Ltd (Тагуиг, Филиппины): https://careers.salmon.ph
+
+🌎 Латинская Америка
+Banco Plata (Мехико, Мексика): https://plata.careers
+
+Konfío (Мехико, Мексика): https://konfio.mx/careers
+
+LemFi (Окленд, США / глобально): https://www.lemfi.com/careers
+
+ASAAS (Жоинвиль, Бразилия): https://asaas.gupy.io/
+
+Addi (Богота, Колумбия): https://addi.com/careers
+
+NG.CASH (Сан-Паулу, Бразилия): https://jobs.a16z.com/ngcash
+
+Neon (Сан-Паулу, Бразилия): https://www.neon.com.br/careers
 Яндекс — https://yandex.ru/jobs
 VK — https://team.vk.company
 Сбер — https://career.sber.ru
@@ -45,8 +106,6 @@ Positive Technologies — https://www.ptsecurity.com/ru-ru/career/
 Сравни — https://www.sravni.ru/career/
 Банки.ру — https://www.banki.ru/career/
 Финам — https://www.finam.ru/career/ 
-HH - hh.ru (в текущем браузере на странице HH, включая отклики)
-LinkedIn -LinkedIn.com (раздел jobs, feed не менее 50 экранов -в текущем браузере на странице LinkedIn)
 
 WeBank — Карьерный сайт: campus.webank.com 
 

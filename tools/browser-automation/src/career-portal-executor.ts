@@ -3,38 +3,136 @@ import { classifyRole } from "./extraction.ts"
 
 export type RawCareerCard = { rawCardId: string; sourceId: string; portalId: string; queryId: string; runId: string; originalTitle: string; vacancyUrl: string | null; rawCardText: string; observedAt: string }
 export type PortalConfig = { sourceId: string; portalId: string; companyName: string; url: string; searchInput?: string; searchSubmit?: string; cardSelector: string; titleSelector?: string }
-export type PortalExecution = { config: PortalConfig; runId: string; actualUrlOpened: string; finalUrl: string; pageTitle: string; executedQueries: string[]; skippedQueries: string[]; rawCards: RawCareerCard[]; detailPages: Array<{ url: string; originalDescription: string; observedAt: string }>; status: string; errors: string[] }
+export type PortalExecution = { config: PortalConfig; runId: string; actualUrlOpened: string; finalUrl: string; pageTitle: string; executedQueries: string[]; skippedQueries: string[]; rawCards: RawCareerCard[]; detailPages: Array<{ url: string; originalDescription: string; observedAt: string }>; searchEvidence:any[]; searchMethod:string; pagesVisited:number; status: string; errors: string[] }
 
+
+import {BrowserTabManager} from './browser-tab-manager.ts'
+import {portalDom} from './portal-dom.ts'
+import {decodeEvidence} from './decode-evidence.ts'
+export function termMatch(text:string,term:string){
+ const escaped=term.trim().replace(/[.*+?^${}()|[\]\\]/g,'\\export function failure')
+ return !!escaped&&new RegExp('(?<![\\p{L}\\p{N}])'+escaped+'(?![\\p{L}\\p{N}])','iu').test(text)
+}
+export function failure(e:unknown){
+ const s=String(e)
+ return /timed?[ _]?out|timeout/i.test(s)?'TIMEOUT':/captcha/i.test(s)?'CAPTCHA':/access.denied|forbidden/i.test(s)?'ACCESS_DENIED':/auth.required/i.test(s)?'AUTH_REQUIRED':'SOURCE_UNAVAILABLE'
+}
 export class CareerPortalExecutor {
-  private readonly browser: ChromeDevToolsMcpClient
-  private readonly persist: (cards: RawCareerCard[]) => Promise<void>
-  constructor(browser: ChromeDevToolsMcpClient, persist: (cards: RawCareerCard[]) => Promise<void>) { this.browser = browser; this.persist = persist }
-  async execute(config: PortalConfig, runId: string, queries: string[], maxDetails = 1): Promise<PortalExecution> {
-    const pageResult = await this.browser.newPage(config.url, false)
-    const pageId = Number(pageResult?.pageId ?? pageResult?.id ?? JSON.stringify(pageResult).match(/(?:\\n|^)(\d+):[^\n]*?\[selected\]/)?.[1])
-    if (!Number.isFinite(pageId)) throw new Error(`MCP new_page did not return a page id for ${config.companyName}`)
-    const executedQueries: string[] = [], rawCards: RawCareerCard[] = [], detailPages: PortalExecution["detailPages"] = [], errors: string[] = []
-    try {
-      for (const query of queries) {
-        const snapshot = await this.browser.takeSnapshot(pageId)
-        const uid = config.searchInput ? this.findUid(snapshot, config.searchInput) : undefined
-        if (uid) { await this.browser.fill(pageId, uid, query); if (config.searchSubmit) { const submitUid = this.findUid(snapshot, config.searchSubmit); if (submitUid) await this.browser.click(pageId, submitUid) }; executedQueries.push(query) }
-        else if (executedQueries.length === 0) executedQueries.push("DOM_FILTER")
-        const extracted = await this.extractCards(pageId, config, query, runId)
-        rawCards.push(...extracted)
-        if (extracted.length || !uid) break
+ browser:any
+ persist:(cards:RawCareerCard[])=>Promise<void>
+ manager?:BrowserTabManager
+ constructor(browser:ChromeDevToolsMcpClient,persist:(cards:RawCareerCard[])=>Promise<void>,manager?:BrowserTabManager){
+  this.browser=browser;this.persist=persist;this.manager=manager
+ }
+ async execute(config:PortalConfig,runId:string,queries:string[],maxDetails=1,maxPages=12):Promise<PortalExecution>{
+  const tabs=this.manager??new BrowserTabManager(this.browser,runId)
+  const out:PortalExecution={runId,config,actualUrlOpened:'',finalUrl:'',pageTitle:'',executedQueries:[],skippedQueries:[],rawCards:[],detailPages:[],errors:[],status:'NOT_ATTEMPTED',searchEvidence:[],searchMethod:'none',pagesVisited:0}
+  const seen=new Set<string>(), matches=new Map<string,RawCareerCard>()
+  let complete=true
+  try{
+   if(!this.manager)await tabs.start()
+   tabs.sourceId=config.sourceId
+   const id=await tabs.listing(config.url)
+   out.actualUrlOpened=config.url
+   const read=async(action='read',query='')=>{
+    tabs.check()
+    const evaluate=async()=>decodeEvidence(await this.browser.evaluateScript(id,'() => ('+portalDom.toString()+')('+JSON.stringify(action)+','+JSON.stringify(query)+','+JSON.stringify(config.cardSelector)+')'))
+    let data
+    try{data=await evaluate()}catch(error){
+     if(!/context.*destroyed|navigation|same JavaScript world|reading 'innerText'/i.test(String(error)))throw error
+     tabs.check()
+     await new Promise(resolve=>setTimeout(resolve,1300))
+     data=decodeEvidence(await this.browser.evaluateScript(id,'() => ('+portalDom.toString()+')("read","","")'))
+    }
+    if(typeof data==='string')data=JSON.parse(data)
+    if(Array.isArray(data))data={cards:data,url:config.url,count:data.length}
+    if(data?.reason&&!data.url)throw Error(data.reason+' '+(data.detail||''))
+    if(!data?.url||!Array.isArray(data.cards))throw Error(data?.failed||'Empty or malformed DOM')
+    out.finalUrl=data.url;out.pageTitle=data.title||''
+    out.pagesVisited++
+    if(data.reason)throw Error(data.reason+' '+out.pageTitle.slice(0,90))
+    const batch=data.cards.map((r:any,i:number)=>({...r,rawCardId:[runId,config.sourceId,query||queries[0],...(out.pagesVisited===1?[]:[out.pagesVisited]),i].join(':'),sourceId:config.sourceId,portalId:config.portalId,queryId:query||'catalog',runId,originalTitle:r.title,vacancyUrl:r.url,rawCardText:r.raw??r.title,observedAt:new Date().toISOString(),sourceEvidence:{searchUrl:data.url,query,action,index:i}}))
+    if(batch.length)await this.persist(batch)
+    for(const c of batch){
+     const key=c.vacancyUrl||c.rawCardText
+     if(!seen.has(key)){seen.add(key);out.rawCards.push(c)}
+     if(queries.some(q=>termMatch(c.originalTitle,q))||classifyRole(c.originalTitle)!=='REJECTED')matches.set(key,c)
+    }
+    out.searchEvidence.push({url:data.url,query,action,count:batch.length,total:data.count,empty:data.empty,examples:batch.map((c:any)=>c.vacancyUrl).filter(Boolean).slice(0,3)})
+    return data
+   }
+   const go=async(url:string,q='')=>{await this.browser.navigatePage(id,url,18000);return read('read',q)}
+   let page=await read()
+   const visited=new Set<string>([page.url])
+   for(let depth=0;depth<3&&!page.cards.length&&page.listing&&!visited.has(page.listing);depth++){
+    visited.add(page.listing);page=await go(page.listing)
+   }
+   const catalog=page
+   const native=!!catalog.input
+   if(!native&&!catalog.cards.length&&(!catalog.empty||!/job|vacanc|career|ваканс/i.test(catalog.title+' '+catalog.url))){
+    out.status=/jobs|vacanc|ваканс/i.test(page.title||'')?'SEARCH_NOT_IMPLEMENTED':'LISTING_NOT_FOUND'
+    out.errors.push('No identifiable job listing, search control or explicit empty state')
+    return out
+   }
+   out.searchMethod=native?(catalog.searchUrl?'SEARCH_URL':'NATIVE_FORM'):'LOCAL_CATALOG'
+   const fingerprint=(p:any)=>JSON.stringify([p.cards.map((r:any)=>r.url||r.title),p.empty])
+   for(const q of native?queries:['']){
+    try{
+     if(native){
+      if(page.url!==catalog.url&&!catalog.searchUrl)page=await go(catalog.url)
+      const before=fingerprint(page)
+      if(catalog.searchUrl) page=await go(catalog.searchUrl.replace('QUERY_VALUE',encodeURIComponent(q)),q)
+      else{
+       try{page=await read('query',q)}catch(e){
+        if(!/context.*destroyed|navigation/i.test(String(e)))throw e
+        page=await read('read',q)
+       }
       }
-      await this.persist(rawCards)
-      for (const card of rawCards.filter(card => classifyRole(card.originalTitle) !== "REJECTED").slice(0, maxDetails)) {
-        if (!card.vacancyUrl) continue
-        const detailTab = await this.browser.newPage(card.vacancyUrl, false); const detailId = Number(detailTab?.pageId ?? detailTab?.id ?? JSON.stringify(detailTab).match(/(?:\\n|^)(\d+):[^\n]*?\[selected\]/)?.[1]); if (!Number.isFinite(detailId)) continue
-        const body = await this.browser.evaluateScript(detailId, "() => document.body.innerText || ''")
-        detailPages.push({ url: card.vacancyUrl, originalDescription: this.text(body), observedAt: new Date().toISOString() }); await this.browser.closeOwnedPage(detailId)
-      }
-      return { config, runId, actualUrlOpened: config.url, finalUrl: config.url, pageTitle: "", executedQueries, skippedQueries: queries.filter(query => !executedQueries.includes(query)), rawCards, detailPages, status: rawCards.length ? "SEARCHED_WITH_RESULTS" : "SEARCHED_NO_MATCH", errors }
-    } catch (error) { errors.push(error instanceof Error ? error.message : String(error)); return { config, runId, actualUrlOpened: config.url, finalUrl: config.url, pageTitle: "", executedQueries, skippedQueries: queries.filter(query => !executedQueries.includes(query)), rawCards, detailPages, status: "FAILED", errors } }
+      const inUrl=[...new URL(page.url).searchParams.values()].includes(q)
+      if(!inUrl&&(page.value!==q||before===fingerprint(page)))throw Error('No confirmed result update for '+q)
+     }
+     const keys=new Set<string>()
+     let done=false
+     for(let n=0;n<maxPages;n++){
+      const prev=keys.size
+      for(const r of page.cards)keys.add(r.url||r.raw||r.title)
+      if(page.busy||(!keys.size&&!page.empty))break
+      if(page.empty&&!keys.size){done=true;break}
+      if(!page.next&&page.count===keys.size){done=true;break}
+      if(n&&prev===keys.size){done=!page.next&&!page.pagination&&!page.count&&keys.size>0;break}
+      if(n+1===maxPages)break
+      page=await read(page.next?'next':'scroll',q)
+     }
+     if(!done){complete=false;out.errors.push('Incomplete listing or pagination '+q)}
+     if(native)out.executedQueries.push(q)
+     else if(done)for(const term of queries){
+      const hits=out.rawCards.filter(c=>termMatch(c.originalTitle,term))
+      const count=hits.length
+      out.searchEvidence.push({action:'local',query:term,count,matchExamples:hits.slice(0,3).map(c=>c.originalTitle),url:page.url,catalogSize:keys.size})
+      out.executedQueries.push(term)
+     }
+    }catch(e){complete=false;out.errors.push(String(e));tabs.check();if(/CAPTCHA|ACCESS_DENIED|AUTH_REQUIRED/.test(String(e)))throw e}
+   }
+   if(!matches.size&&native&&out.searchEvidence.some(e=>e.query&&e.count>0))complete=false
+   if(!complete&&!out.errors.length)out.errors.push('Unverified matches')
+   if(!native&&complete&&matches.size&&!out.searchEvidence.some(e=>e.action==='local'&&e.count>0)){
+    complete=false;out.errors.push('Related titles only, no explicit term match')
+   }
+   out.status=!complete?'PARTIAL_SEARCH':matches.size?'SEARCHED_WITH_RESULTS':'SEARCHED_NO_MATCH'
+   for(const card of [...matches.values()].filter(c=>c.vacancyUrl).slice(0,maxDetails)){
+    try{
+     await tabs.detail(card.vacancyUrl!,async detail=>{
+      const d=decodeEvidence(await this.browser.evaluateScript(detail,"() => (document.querySelector('main,article')||document.body).innerText.slice(0,35000)"))
+      if(typeof d!=='string'||!d.trim()||/captcha|access denied/i.test(d))throw Error('Detail unavailable')
+      out.detailPages.push({url:card.vacancyUrl!,originalDescription:d,observedAt:new Date().toISOString()})
+     })
+    }catch(e){out.errors.push(String(e));out.status='PARTIAL_SEARCH';tabs.check()}
+   }
+  }catch(e){out.errors.push(String(e));out.status=out.rawCards.length?'PARTIAL_SEARCH':failure(e)}
+  finally{
+   out.skippedQueries=queries.filter(q=>!out.executedQueries.includes(q))
+   await tabs.cleanup()
   }
-  private findUid(snapshot: any, needle: string): string | undefined { const text = JSON.stringify(snapshot); const match = text.match(new RegExp(`(uid=[^ ]+)[^\\n]*${needle.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}`, "i")); return match?.[1]?.replace(/^uid=/, "") }
-  private async extractCards(pageId: number, config: PortalConfig, queryId: string, runId: string): Promise<RawCareerCard[]> { const result = await this.browser.evaluateScript(pageId, `() => JSON.stringify(Array.from(document.querySelectorAll(${JSON.stringify(config.cardSelector)})).map((el,i)=>{const a=el.matches('a')?el:el.querySelector('a');return {title:(el.querySelector(${JSON.stringify(config.titleSelector ?? 'h2,h3,[data-title]')})?.textContent||el.textContent||'').trim(),url:a?.href||null,raw:(el.textContent||'').trim(),i}}))`); const rows = JSON.parse(this.text(result) || "[]") as Array<{ title: string; url: string | null; raw: string; i?: number }>; return rows.filter(row => row.title || row.raw).map((row, index) => ({ rawCardId: `${runId}:${config.sourceId}:${queryId}:${row.i ?? index}`, sourceId: config.sourceId, portalId: config.portalId, queryId, runId, originalTitle: row.title, vacancyUrl: row.url, rawCardText: row.raw, observedAt: new Date().toISOString() })) }
-  private text(value: any): string { const block = value?.content?.find?.((x: any) => x.type === "text")?.text ?? value?.result ?? value ?? ""; const match = String(block).match(/```(?:json)?\s*([\s\S]*?)\s*```/); const parsed = match ? match[1] : String(block); try { const value = JSON.parse(parsed); return typeof value === "string" ? value : JSON.stringify(value) } catch { return parsed } }
+  return out
+ }
 }

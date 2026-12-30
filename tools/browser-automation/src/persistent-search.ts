@@ -1,3 +1,4 @@
+import { classifyAvailability } from './availability.ts'
 import { resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { VacancyStore } from './vacancy-store.ts'
@@ -24,7 +25,11 @@ export class PersistentSearch {
  constructor(root:string,runId='scrape-'+Date.now()+'-'+randomUUID().slice(0,8),config:any={},startedAt:string|null=new Date().toISOString()) {this.root=root;this.runId=runId;this.timezone=config.timezone??process.env.SCRAPE_REPORT_TIMEZONE??'Europe/Moscow';this.store=new VacancyStore(resolve(root,'job_scraper/vacancies.sqlite'));this.store.begin(runId,config,startedAt)}
  async init(){this.history=await loadLocalApplicationHistory(resolve(this.root,'job_search_tracker.csv'));try{const platform=JSON.parse(await readFile(resolve(this.root,'application-history-reconciliation.json'),'utf8'));for(const r of platform.linkedin?.accessibleRecords??[])this.history.records.push({...r,applicationStatusEvidence:'Read-only projection: application-history-reconciliation.json; '+(r.evidence??'')})}catch{}return this}
  save(r:any,query='',at:string|null=new Date().toISOString()){
-  const base={...r,title:r.title??r.originalTitle??'',company:typeof r.company==='string'?{name:r.company}:r.company??{name:''},locations:r.locations??[r.location].filter(Boolean)}
+  const base:any={...r,title:r.title??r.originalTitle??'',company:typeof r.company==='string'?{name:r.company}:r.company??{name:''},locations:r.locations??[r.location].filter(Boolean)}
+  if(r.descriptionText||r.rawCardText){
+   const a=classifyAvailability(r.descriptionText||r.rawCardText,r.source)
+   if(a.status!=='UNKNOWN')Object.assign(base,{availabilityStatus:a.status,archivedAt:a.archivedAt,availabilityEvidence:a.evidence,availabilityCheckedAt:at})
+  }
   const reconciled=this.history?reconcileApplication(base,this.history):base
   // Preserve browser evidence of applications when the local tracker has no matching row.
   if(['UNKNOWN','APPLICATION_HISTORY_UNAVAILABLE',undefined].includes(reconciled.applicationStatus)&&r.applicationStatus&&r.applicationStatus!=='UNKNOWN')Object.assign(reconciled,{applicationStatus:r.applicationStatus,applicationStatusEvidence:r.applicationStatusEvidence})
@@ -37,8 +42,11 @@ export class PersistentSearch {
    const saved=this.store.db.prepare("SELECT payload FROM vacancy_assessments WHERE json_extract(payload,'$.canonicalUrl') IN (?,?) AND json_type(payload,'$.gaps')='array' AND json_type(payload,'$.mandatoryRequirementConflicts')='array' ORDER BY rowid DESC LIMIT 1").get(base.canonicalUrl??'',(base.canonicalUrl??'').replace(/\/$/,'')+'/')
    if(saved){const historical=JSON.parse(String(saved.payload));assessed.previousAssessment={score:historical.fitScore,gaps:historical.gaps,mandatoryRequirementConflicts:historical.mandatoryRequirementConflicts}}
   }
-  return this.store.save(this.runId,assessed,at,query)
+  const id=this.store.save(this.runId,assessed,at,query)
+  this.onSaved?.(id,r,query)
+  return id
  }
+ onSaved?:(id:string,r:any,q:string)=>void
  finish(errors:any[]=[]){this.store.finish(this.runId,errors);return this.store.writeReport(this.runId,this.root)}
  close(){this.store.close()}
 }
