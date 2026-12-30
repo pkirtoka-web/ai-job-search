@@ -1,3 +1,4 @@
+import {batches,direct,extract} from './job-detail.ts'
 import type { ChromeDevToolsMcpClient } from "./mcp-client.ts"
 import { classifyRole } from "./extraction.ts"
 
@@ -10,7 +11,7 @@ import {BrowserTabManager} from './browser-tab-manager.ts'
 import {portalDom} from './portal-dom.ts'
 import {decodeEvidence} from './decode-evidence.ts'
 export function termMatch(text:string,term:string){
- const escaped=term.trim().replace(/[.*+?^${}()|[\]\\]/g,'\\export function failure')
+ const escaped=term.trim().replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
  return !!escaped&&new RegExp('(?<![\\p{L}\\p{N}])'+escaped+'(?![\\p{L}\\p{N}])','iu').test(text)
 }
 export function failure(e:unknown){
@@ -21,6 +22,8 @@ export class CareerPortalExecutor {
  browser:any
  persist:(cards:RawCareerCard[])=>Promise<void>
  manager?:BrowserTabManager
+ onDetail?:(card:any,detail:any)=>void
+ onFailure?:(card:any,error:string)=>void
  constructor(browser:ChromeDevToolsMcpClient,persist:(cards:RawCareerCard[])=>Promise<void>,manager?:BrowserTabManager){
   this.browser=browser;this.persist=persist;this.manager=manager
  }
@@ -51,10 +54,10 @@ export class CareerPortalExecutor {
     out.finalUrl=data.url;out.pageTitle=data.title||''
     out.pagesVisited++
     if(data.reason)throw Error(data.reason+' '+out.pageTitle.slice(0,90))
-    const batch=data.cards.map((r:any,i:number)=>({...r,rawCardId:[runId,config.sourceId,query||queries[0],...(out.pagesVisited===1?[]:[out.pagesVisited]),i].join(':'),sourceId:config.sourceId,portalId:config.portalId,queryId:query||'catalog',runId,originalTitle:r.title,vacancyUrl:r.url,rawCardText:r.raw??r.title,observedAt:new Date().toISOString(),sourceEvidence:{searchUrl:data.url,query,action,index:i}}))
+    const batch=data.cards.map((r:any,i:number)=>({...r,rawCardId:[runId,config.sourceId,query||queries[0],...(out.pagesVisited===1?[]:[out.pagesVisited]),i].join(':'),sourceId:config.sourceId,portalId:config.portalId,queryId:query||'catalog',runId,originalTitle:r.title,sourceListingUrl:data.url,company:config.companyName,source:'career',originalUrl:r.url,vacancyUrl:direct(r.url,data.url),evidenceKey:r.cardId?config.sourceId+':'+r.cardId:undefined,rawCardText:r.raw??r.title,observedAt:new Date().toISOString(),sourceEvidence:{searchUrl:data.url,query,action,index:i}}))
     if(batch.length)await this.persist(batch)
     for(const c of batch){
-     const key=c.vacancyUrl||c.rawCardText
+     const key=c.vacancyUrl||c.evidenceKey||c.rawCardText
      if(!seen.has(key)){seen.add(key);out.rawCards.push(c)}
      if(queries.some(q=>termMatch(c.originalTitle,q))||classifyRole(c.originalTitle)!=='REJECTED')matches.set(key,c)
     }
@@ -119,14 +122,31 @@ export class CareerPortalExecutor {
     complete=false;out.errors.push('Related titles only, no explicit term match')
    }
    out.status=!complete?'PARTIAL_SEARCH':matches.size?'SEARCHED_WITH_RESULTS':'SEARCHED_NO_MATCH'
-   for(const card of [...matches.values()].filter(c=>c.vacancyUrl).slice(0,maxDetails)){
+   if(maxDetails>0)for(const batch of batches(matches.values(),maxDetails))for(const card of batch){
+    tabs.check()
     try{
-     await tabs.detail(card.vacancyUrl!,async detail=>{
-      const d=decodeEvidence(await this.browser.evaluateScript(detail,"() => (document.querySelector('main,article')||document.body).innerText.slice(0,35000)"))
-      if(typeof d!=='string'||!d.trim()||/captcha|access denied/i.test(d))throw Error('Detail unavailable')
-      out.detailPages.push({url:card.vacancyUrl!,originalDescription:d,observedAt:new Date().toISOString()})
+     const c:any=card
+     if(!card.vacancyUrl&&!c.interactive)throw Error('DIRECT_URL_UNAVAILABLE')
+     const url=card.vacancyUrl||c.sourceListingUrl
+     await tabs.detail(url,async detail=>{
+      if(!card.vacancyUrl){
+       const click=async(raw:string)=>{
+        const items=Array.from(document.querySelectorAll<HTMLElement>('[data-job-id],[data-vacancy-id],.job-card,.vacancy-card,[onclick]')).filter(e=>e.innerText.trim()===raw)
+        if(items.length!==1||items[0].closest('form,button[aria-pressed]')||items[0].matches('a[target=_blank]'))return false
+        const item=items[0]
+        if(item.querySelector('a[target=_blank]')||/window\.open|submit\(|saveJob|applyNow/i.test(item.getAttribute('onclick')||''))return false
+        item.click()
+        await new Promise(r=>setTimeout(r,900))
+        return true
+       }
+       try{if(decodeEvidence(await this.browser.evaluateScript(detail,'async ()=>('+click.toString()+')('+JSON.stringify(c.rawCardText)+')'))!==true)throw Error('DIRECT_URL_UNAVAILABLE')}
+       catch(e){if(!/context.*destroyed|navigation/i.test(String(e)))throw e}
+      }
+      const d=await extract(this.browser,detail,c)
+      this.onDetail?.(c,d)
+      out.detailPages.push({url:d.canonicalUrl||'',originalDescription:d.descriptionRaw,observedAt:new Date().toISOString()})
      })
-    }catch(e){out.errors.push(String(e));out.status='PARTIAL_SEARCH';tabs.check()}
+    }catch(e){this.onFailure?.(card,String(e));out.errors.push(String(e));out.status='PARTIAL_SEARCH';tabs.check()}
    }
   }catch(e){out.errors.push(String(e));out.status=out.rawCards.length?'PARTIAL_SEARCH':failure(e)}
   finally{

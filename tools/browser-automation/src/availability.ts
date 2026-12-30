@@ -16,8 +16,7 @@ export function classifyAvailability(text: string, source: BrowserSource): { sta
   }
   if (CLOSED_PATTERNS.some(p => p.test(normalized))) return { status: "CLOSED", evidence: normalized.slice(0, 500) }
   if (REMOVED_PATTERNS.some(p => p.test(normalized))) return { status: "REMOVED", evidence: normalized.slice(0, 500) }
-  if (source === "hh" && /откликнуться|отправить резюме|apply/iu.test(normalized)) return { status: "ACTIVE", evidence: normalized.slice(0, 500) }
-  if (source === "linkedin" && /apply|easy apply|кандидат/iu.test(normalized)) return { status: "ACTIVE", evidence: normalized.slice(0, 500) }
+  if (/откликнуться|отправить резюме|\b(?:easy apply|apply now|apply for this job)\b/iu.test(normalized)) return { status: "ACTIVE", evidence: normalized.slice(0,500) }
   return { status: "UNKNOWN", evidence: normalized.slice(0, 500) }
 }
 

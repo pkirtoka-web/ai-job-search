@@ -1,3 +1,4 @@
+import {VacancyStore} from './vacancy-store.ts'
 import { resolve } from 'node:path'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { migrateHistory, acceptanceCards, decodeEvidence } from './vacancy-import.ts'
@@ -6,7 +7,8 @@ import { feedPlan, finishFeed, saveFeedBatch } from './linkedin-feed.ts'
 import { linkedInFeedScript } from './linkedin-feed-dom.ts'
 
 const args=process.argv.slice(2), root=resolve(args.includes('--root')?args[args.indexOf('--root')+1]:'.')
-if(args[0]==='feed-script')console.log(linkedInFeedScript(args.includes('--scroll')))
+if(args[0]==='viewer'){const store=new VacancyStore(resolve(root,'job_scraper/vacancies.sqlite'));try{store.writeViewer(root)}finally{store.close()}}
+else if(args[0]==='feed-script')console.log(linkedInFeedScript(args.includes('--scroll')))
 else if(args[0]==='feed-plan')console.log(JSON.stringify(feedPlan(root)))
 else if(args[0]==='checkpoint'){
  if(!args.includes('--run-id')||!args.includes('--input'))throw new Error('Both --input and --run-id required')

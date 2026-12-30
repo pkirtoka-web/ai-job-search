@@ -95,8 +95,7 @@ Default Jobs passes, in order: **United Arab Emirates**, **Worldwide**, then
 combined location and not with the previous browser location. Use the
 `linkedInJobsUrl` builder in `tools/browser-automation/src/linkedin-geography.ts`
 for the first page and pagination. Apply the existing 14-day window.
-The page cap is two per geography; the LinkedIn Jobs detail budget remains
-five total. HH, LinkedIn Posts and Feed do not inherit these filters.
+The page cap is two per geography; the LinkedIn Jobs detail batch size defaults to five. HH, LinkedIn Posts and Feed do not inherit these filters.
 
 Report `coverage.LINKEDIN_JOBS.locations` as separate slices with status and
 observed counts, plus the source's deduplicated total. The same vacancy
@@ -109,3 +108,14 @@ describes where the search runs, not remote eligibility or sponsorship.
 Use `scrape linkedin --linkedin-location Serbia CTO` for a single explicit pass.
 This flag is repeatable. Defaults may also be replaced by input-file
 `linkedinLocations` or LinkedIn-only `LINKEDIN_JOB_LOCATIONS` (comma-separated).
+
+### Full vacancy registry
+
+For full search results use every allChatPages block in order, ten records
+per page. Keep dailyChatPages for IT-only summaries. Publications stay separate.
+List UNKNOWN under NEEDS_REVIEW and keep active shortlist eligibility unchanged.
+Use the report sections and identify unverified URLs explicitly. Only link the
+catalog as a catalog when directUrlStatus is DIRECT_URL_UNAVAILABLE.
+A positive maxDetails is a batch size across all portals. Drain the relevant
+queue sequentially and report failures. Preserve the two-tab ownership rules.
+The local vacancy-cli.ts viewer command refreshes job_scraper/vacancies.html.

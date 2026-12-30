@@ -112,6 +112,7 @@ export async function runScrapeCommand(args = process.argv.slice(2), options: {r
   const session = await new PersistentSearch(root,plan.runId,params).init()
   const finish=async(errors:any[])=>{
     const report=session.finish(errors)
+    session.store.writeViewer(root)
     const view={runId:report.runId,filters,matched:applyReportFilters(report.records,filters)}
     await writeFile(resolve(session.root,'job_scraper/runs',report.runId+'.view.json'),JSON.stringify(view,null,2))
     return {...report,filteredCount:view.matched.length,filters}
@@ -122,7 +123,7 @@ export async function runScrapeCommand(args = process.argv.slice(2), options: {r
       const {executePlan}=await import('./execute-plan.ts')
       const errors=await executePlan(session,plan,{...params,retryTransient:!!retry},args,client)
       const report=await finish(errors)
-      console.log(JSON.stringify(report.metrics))
+      console.log(JSON.stringify({...report.metrics,allChatPages:report.allChatPages.length,registry:report.runId+".html"}))
       return report
     } catch(error) {session.finish([{status:'FAILED',error:String(error)}]);throw error} finally {session.close()}
   }

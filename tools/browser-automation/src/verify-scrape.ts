@@ -112,6 +112,13 @@ export async function verify(root:string,id:string){
  return summary
 }
 if(process.argv[1]?.endsWith('verify-scrape.ts')){
- const result=await verify(resolve(import.meta.dirname,'../../..'),process.argv[2])
+ const id=process.argv[2]
+ const root=resolve(import.meta.dirname,'../../..')
+ const acceptance=/^scrape-\d+-[\da-f]+$/.test(id)&&existsSync(resolve(root,'job_scraper/runs',id,'browser.json'))
+ const result=acceptance?(await import('./verify-extraction.ts')).verifyExtraction([id],false):await verify(root,id)
+ if(acceptance){
+  console.log({mode:'CORPORATE_ACCEPTANCE',...result})
+  writeFileSync(resolve(root,'job_scraper/runs',id,'acceptance-verification.json'),JSON.stringify(result,null,2))
+ }
  if(result.issues.length)process.exitCode=1
 }

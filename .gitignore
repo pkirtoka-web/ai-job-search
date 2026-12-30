@@ -106,3 +106,9 @@ job_scraper/mcp-*.json
 tests/e2e/*.local.json
 tests/e2e/artifacts*/
 tests/e2e/texmf-var/
+job_scraper/vacancies.html
+/unified-search-results.html
+/vacancy-enrichment-report.json
+/corporate-source-results.json
+/database-integrity-report.json
+/live-acceptance-results.json

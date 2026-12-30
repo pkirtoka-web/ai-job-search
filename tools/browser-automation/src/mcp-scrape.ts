@@ -1,3 +1,4 @@
+import {batches,extract} from './job-detail.ts'
 import {BrowserTabManager} from './browser-tab-manager.ts'
 import {readFeedCoverage} from './linkedin-feed.ts'
 import { ChromeDevToolsMcpClient } from './mcp-client.ts'
@@ -20,11 +21,25 @@ export const CARD_SCRIPT=`async () => {
 }`
 export async function runMcpScrape(session:PersistentSearch,config:any,client=new ChromeDevToolsMcpClient()){
  const errors:any[]=[];const tabs:BrowserTabManager=config.tabs??new BrowserTabManager(client,session.runId)
- const detail=async(r:any)=>{if(!r.canonicalUrl&&!r.url)return;await tabs.detail(r.canonicalUrl??r.url,async page=>{const result=decodeEvidence(await client.evaluateScript(page,`() => ({url:location.href,title:document.querySelector('h1')?.innerText,descriptionText:(document.querySelector('[data-qa="vacancy-description"],.jobs-description,.description')??document.querySelector('main')??document.body).innerText})`));if(!result?.descriptionText)throw new Error('Detail unavailable');if(/captcha|access denied|sign in to linkedin|unusual activity/i.test(result.descriptionText))throw new Error('SOURCE_UNAVAILABLE');session.save({...r,...result,descriptionRaw:result.descriptionText,canonicalUrl:r.canonicalUrl??r.url,enrichmentStatus:'COMPLETE'},config.query)})}
+ const size=config.maxDetails??5
+ const failed=(r:any,error:string)=>{
+  if(r.internalVacancyId)session.store.detailFailure(session.runId,r.internalVacancyId,error)
+ }
+ const detail=async(r:any)=>{
+  tabs.check()
+  try{
+   if(!r.canonicalUrl)throw Error('DIRECT_URL_UNAVAILABLE')
+   await tabs.detail(r.canonicalUrl,async page=>{
+    const result=await extract(client,page,r)
+    session.save({...r,...result},config.query)
+   })
+  }catch(e){failed(r,String(e));throw e}
+ }
  try{
   try{if(!config.tabs){await client.connect();await tabs.start()}}catch(e){errors.push({status:'MCP_UNAVAILABLE',error:String(e)});return errors}
-  if(config.continue){for(const r of session.store.pending(config.maxDetails??5)){try{
+  if(config.continue){if(!size)return errors;for(const batch of batches(session.store.pending(-1),size))for(const r of batch){tabs.check();if(r.relevanceStatus==='REJECTED')continue;try{
    session.store.db.prepare('UPDATE enrichment_queue SET attempts=attempts+1 WHERE internalVacancyId=?').run(r.internalVacancyId)
+   if(!r.canonicalUrl&&r.source==='career')throw Error('DIRECT_URL_UNAVAILABLE')
    if(!r.canonicalUrl){const searchUrl=r.sourceEvidence?.searchUrl;if(!searchUrl)throw new Error('IDENTITY_UNRESOLVED: no observed search URL')
     const page=await tabs.listing(searchUrl);const ev=decodeEvidence(await client.evaluateScript(page,CARD_SCRIPT))
     const matches=(ev.cards??[]).filter((c:any)=>c.externalVacancyId&&normalize(c.title)===normalize(r.originalTitle)&&normalize(c.company)===normalize(r.company)&&normalize(c.location)===normalize(r.location))
@@ -34,13 +49,14 @@ export async function runMcpScrape(session:PersistentSearch,config:any,client=ne
    session.save(r,'continue');await detail(r)
   }catch(e){session.store.db.prepare('UPDATE enrichment_queue SET error=? WHERE internalVacancyId=?').run(String(e),r.internalVacancyId);errors.push({source:r.source,error:String(e)})}}return errors}
   if(config.sourceRegistry?.length){
-   const executor=new CareerPortalExecutor(client,async cards=>{for(const r of cards)session.save({...r,source:'career',url:r.vacancyUrl,company:(config.sourceRegistry as any[]).find(s=>s.sourceId===r.sourceId)?.companyName},r.queryId)},tabs)
+   const executor=new CareerPortalExecutor(client,async cards=>{for(const r of cards)(r as any).internalVacancyId=session.save({...r,source:'career',url:r.vacancyUrl,company:(config.sourceRegistry as any[]).find(s=>s.sourceId===r.sourceId)?.companyName},r.queryId)},tabs)
+   executor.onDetail=(card,d)=>session.save({...card,...d},config.query)
+   executor.onFailure=failed
    for(const source of config.sourceRegistry){tabs.check()
     if(source.executionStatus==='ALIAS'||source.executionStatus==='REFERENCE_ONLY')continue
     if(!source.suppliedUrl){errors.push({source:source.companyName,status:'URL_UNVERIFIED'});continue}
     try{const execution=await executor.execute({sourceId:source.sourceId,portalId:source.portalId,companyName:source.companyName,url:source.suppliedUrl,cardSelector:''},session.runId,config.queries??[config.query],config.maxDetails??5)
      config.onExecution?.(execution)
-     for(const d of execution.detailPages){const card=execution.rawCards.find(r=>r.vacancyUrl===d.url);session.save({...card,source:'career',company:source.companyName,url:d.url,descriptionText:d.originalDescription},config.query)}
      if(execution.errors.length||!execution.status.startsWith("SEARCHED_"))errors.push({source:source.companyName,status:execution.status,errors:execution.errors,limitation:!execution.rawCards.length?'No vacancy cards on inspected page; deeper portal navigation not inferred':undefined})
     }catch(e){errors.push({source:source.companyName,status:'SOURCE_UNAVAILABLE',error:String(e)})}
    }
@@ -91,14 +107,10 @@ export async function runMcpScrape(session:PersistentSearch,config:any,client=ne
        observed:totalPages?allIds.size:undefined,status:locationErrors.length?(totalPages?'PARTIAL':'SOURCE_UNAVAILABLE'):'BOUNDED'})
     }
     if(locationErrors.length) errors.push({channel,status:totalPages?'PARTIAL':'SOURCE_UNAVAILABLE',locations:locationErrors})
-    // Enrich each unique LinkedIn job at most once, using one channel-wide detail budget.
-    let details=0
-    for(const id of allIds){
-     if(details>=(config.maxDetails??5))break
+    if(size>0)for(const batch of batches(allIds,size))for(const id of batch){
      const row:any=session.store.db.prepare('SELECT payload FROM vacancies WHERE internalVacancyId=?').get(id)
      const record=JSON.parse(row.payload)
      if(record.relevanceStatus==='REJECTED')continue
-     details++
      try{await detail(record)}catch(e){errors.push({channel,internalVacancyId:id,error:String(e)})}
     }
     continue
@@ -128,7 +140,7 @@ export async function runMcpScrape(session:PersistentSearch,config:any,client=ne
    const url=channel==='HH'?`https://hh.ru/search/vacancy?text=${encodeURIComponent(config.query)}&order_by=publication_time&search_period=14`:`https://www.linkedin.com/search/results/content/?keywords=${encodeURIComponent(config.query)}`
    const page=await tabs.listing(url)
    if(channel==='LINKEDIN_POSTS'){const ev=decodeEvidence(await client.evaluateScript(page,linkedInFeedScript(false)))??{posts:[]}; config.onPublications?.(url,0,ev);for(const p of ev.posts??[])session.store.lead(session.runId,{...p,channel,sourceEvidence:ev.url,sourceIdentificationStatus:p.originalPostUrl?'IDENTIFIED_URL':p.authorFullName?'IDENTIFIED_AUTHOR_ONLY':'UNVERIFIED',verificationStatus:'UNVERIFIED'});session.store.sourceCoverage(session.runId,channel,{observed:ev.posts?.length||null,status:ev.posts?.length?'BOUNDED':'SOURCE_UNAVAILABLE'});if(!ev.posts?.length)errors.push({channel,status:'SOURCE_UNAVAILABLE',error:'No identifiable post containers; no vacancy claim made'});continue}
-   const observed=new Set<string>();let details=0, pages=0, visibleLocation:string|null=null, observedSearchUrl:string|null=null
+   const observed=new Set<string>(),attempted=new Set<string>();let pages=0, visibleLocation:string|null=null, observedSearchUrl:string|null=null
    for(let p=0;p<(config.maxSearchPages??config.maxPages??2);p++){
     tabs.check();if(p)await client.navigatePage(page,url+(channel==='HH'?`&page=${p}`:`&start=${p*25}`))
     const ev=decodeEvidence(await client.evaluateScript(page,CARD_SCRIPT));config.onPage?.(ev);if(!Array.isArray(ev?.cards))throw new Error('SOURCE_UNAVAILABLE: malformed card extraction')
@@ -137,7 +149,7 @@ export async function runMcpScrape(session:PersistentSearch,config:any,client=ne
     pages++; ids.forEach((id:string)=>observed.add(id)); visibleLocation=ev.visibleLocation??visibleLocation; observedSearchUrl=ev.url??observedSearchUrl
     session.store.sourceCoverage(session.runId,channel,{observed:observed.size,pages,status:'BOUNDED',requestedLocation:config.location??null,visibleLocation,observedSearchUrl})
     // Persist the entire observed page before any detail navigation.
-    for(const id of [...new Set(ids)] as string[]){if(details>=(config.maxDetails??5))break;const row:any=session.store.db.prepare('SELECT payload FROM vacancies WHERE internalVacancyId=?').get(id);const r=JSON.parse(row.payload);if(r.relevanceStatus==='REJECTED')continue;details++;try{await detail(r)}catch(e){errors.push({channel,internalVacancyId:id,error:String(e)})}}
+    if(size>0)for(const batch of batches(new Set<string>(ids),size))for(const id of batch){if(attempted.has(id))continue;attempted.add(id);const row:any=session.store.db.prepare('SELECT payload FROM vacancies WHERE internalVacancyId=?').get(id);const r=JSON.parse(row.payload);if(r.relevanceStatus==='REJECTED')continue;try{await detail(r)}catch(e){errors.push({channel,internalVacancyId:id,error:String(e)})}}
    }
   }catch(e){session.store.sourceCoverage(session.runId,channel,{status:'SOURCE_UNAVAILABLE'});errors.push({channel,status:'SOURCE_UNAVAILABLE',error:String(e)})}finally{await tabs.cleanup()}}
  }finally{try{await tabs.cleanup()}finally{if(!config.tabs)await client.disconnect()}}
